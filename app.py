@@ -117,4 +117,10 @@ if st.session_state["parsel_poligon"] is not None:
     st.success(f"✅ Parsel Başarıyla Seçildi! — **{tip_yazisi}**")
     c1, c2, c3 = st.columns(3)
     c1.metric("Seçim Yöntemi", "Poligon" if "Çizimi" in tip_yazisi else "100m Çap Daire")
-    c2.metric("Parsel Alanı (m²)", f"{alan_m2:,.
+    c2.metric("Parsel Alanı (m²)", f"{alan_m2} m²")
+    c3.metric("Parsel Alanı (Dönüm)", f"{alan_donum} Dönüm")
+
+    if st.button("🗑️ Seçimi Temizle"):
+        st.session_state["parsel_poligon"] = None
+        st.session_state["secim_tipi"] = None
+        st.rerun()
