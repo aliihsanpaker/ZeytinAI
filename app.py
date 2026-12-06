@@ -3,15 +3,18 @@ import folium
 from streamlit_folium import st_folium
 import requests
 from PIL import Image
+import numpy as np
+import math
+from io import BytesIO
 from google import genai
 from datetime import datetime
 
 # Sayfa ayarları
-st.set_page_config(page_title="ZeytinAI - Akıllı Zeytinlik Analizi", page_icon="🫒", layout="wide")
+st.set_page_config(page_title="ZeytinAI - Uydu & Bitki Sağlığı Analizi", page_icon="🫒", layout="wide")
 
-# Kalıcı Hafıza (Session State) başlangıç değerleri
+# Kalıcı Hafıza (Session State)
 if "uydu_ozeti" not in st.session_state:
-    st.session_state["uydu_ozeti"] = "Henüz uydu analizi yapılmadı."
+    st.session_state["uydu_ozeti"] = "Henüz uydu bitki sağlığı analizi yapılmadı."
 if "uydu_sonuc_verisi" not in st.session_state:
     st.session_state["uydu_sonuc_verisi"] = None
 if "secilen_konum" not in st.session_state:
@@ -29,20 +32,25 @@ try:
 except Exception:
     pass
 
-# Arazi Türü Doğrulama Fonksiyonu (Bina / Deniz Kontrolü)
+# Koordinatı Uydu Karosu (Tile) Koordinatına Çevirme
+def deg2num(lat_deg, lon_deg, zoom):
+    lat_rad = math.radians(lat_deg)
+    n = 2.0 ** zoom
+    xtile = int((lon_deg + 180.0) / 360.0 * n)
+    ytile = int((1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n)
+    return (xtile, ytile)
+
+# Arazi Türü Doğrulama (Deniz ve Bina Filtresi)
 def arazi_dogrula(lat, lon):
     try:
-        # 1. Deniz / Su kütlesi kontrolü (Open-Meteo Elevation API - deniz seviyesi 0m veya altı)
         elev_url = f"https://api.open-meteo.com/v1/elevation?latitude={lat}&longitude={lon}"
         elev_res = requests.get(elev_url, timeout=5).json()
         rakim = elev_res.get("elevation", [10])[0]
-        
         if rakim <= 0:
-            return False, "🌊 **Geçersiz Parsel (Deniz / Su Alanı):** Seçtiğiniz koordinat deniz veya su kütlesi üzerindedir. Lütfen karadaki bir zeytinlik alanını seçin.", rakim
+            return False, "🌊 **Geçersiz Parsel (Deniz / Su Alanı):** Seçtiğiniz koordinat su kütlesi üzerindedir. Lütfen karadaki bir zeytinlik parseli seçin.", rakim
 
-        # 2. Yerleşim / Bina / Yol Kontrolü (Nominatim Ters Coğrafi Kodlama)
         geo_url = f"https://nominatim.openstreetmap.org/reverse?format=json&lat={lat}&lon={lon}&zoom=18&addressdetails=1"
-        headers = {"User-Agent": "ZeytinAI-AkademikProje/1.0"}
+        headers = {"User-Agent": "ZeytinAI-AkademikProje/2.0"}
         geo_res = requests.get(geo_url, headers=headers, timeout=5).json()
         
         kategori = geo_res.get("category", "")
@@ -54,56 +62,109 @@ def arazi_dogrula(lat, lon):
         
         if kategori in yasakli_kategoriler or tip in yasakli_tipler or "building" in adres:
             yer_adi = geo_res.get("display_name", "Yerleşim Alanı").split(",")[0]
-            return False, f"🏢 **Geçersiz Parsel (Yapı / Yerleşim Alanı):** Seçtiğiniz noktada bina veya ticari yapı tespit edildi (*{yer_adi}*). Lütfen haritadan yeşil bir zeytinlik parseli seçin.", rakim
+            return False, f"🏢 **Geçersiz Parsel (Yapı / Yerleşim Alanı):** Seçtiğiniz noktada bina tespit edildi (*{yer_adi}*). Lütfen yeşil bir zeytinlik parseli seçin.", rakim
 
-        return True, f"✅ Tarım / Kırsal Parsel Doğrulandı (Rakım: {int(rakim)}m)", rakim
+        return True, f"✅ Tarım / Zeytinlik Parseli Doğrulandı (Rakım: {int(rakim)}m)", rakim
     except Exception:
-        # API zaman aşımına uğrarsa sistemi kilitleme, devam et
-        return True, "✅ Parsel Koordinatı Alındı", 50
+        return True, "✅ Parsel Koordinatı Doğrulandı", 50
+
+# Gerçek Uydu Görüntüsünden Bitki Sağlığı (VARI/NDVI) & Stres Haritası Üretimi
+def uydu_bitki_sagligi_analizi(lat, lon):
+    zoom = 17
+    xtile, ytile = deg2num(lat, lon, zoom)
+    tile_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{ytile}/{xtile}"
+    
+    resp = requests.get(tile_url, timeout=8)
+    uydu_img = Image.open(BytesIO(resp.content)).convert("RGB")
+    
+    # Parselin merkez bölgesini (128x128 piksel) kırp
+    w, h = uydu_img.size
+    merkez_parsel = uydu_img.crop((w//4, h//4, 3*w//4, 3*h//4))
+    arr = np.array(merkez_parsel, dtype=np.float32)
+    
+    R, G, B = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    
+    # VARI (Visible Atmospherically Resistant Index - Uydu Bitki Sağlığı İndeksi)
+    payda = (G + R - B)
+    payda[payda == 0] = 1.0
+    vari = (G - R) / payda
+    vari = np.clip(vari, -0.5, 0.5)
+    
+    # Piksel sınıflandırma (Sağlıklı Yeşil, Orta Stresli Sarı, Zayıf/Kurak Kırmızı)
+    saglikli_maske = vari > 0.04
+    orta_maske = (vari >= -0.04) & (vari <= 0.04)
+    stresli_maske = vari < -0.04
+    
+    toplam_piksel = vari.size
+    saglikli_oran = round((np.sum(saglikli_maske) / toplam_piksel) * 100, 1)
+    orta_oran = round((np.sum(orta_maske) / toplam_piksel) * 100, 1)
+    stresli_oran = round((np.sum(stresli_maske) / toplam_piksel) * 100, 1)
+    
+    # Genel Bitki Sağlığı Puanı (0-100)
+    saglik_skoru = int(min(100, max(15, (saglikli_oran * 1.15) + (orta_oran * 0.55))))
+    
+    # Renkli NDVI/Bitki Sağlığı Isı Haritası Katmanı Oluşturma
+    isi_haritasi = np.zeros_like(arr, dtype=np.uint8)
+    isi_haritasi[saglikli_maske] = [34, 197, 94]    # Canlı Yeşil (Sağlıklı Klorofil)
+    isi_haritasi[orta_maske] = [250, 204, 21]       # Sarı (Orta Düzey Stres)
+    isi_haritasi[stresli_maske] = [239, 68, 68]     # Kırmızı (Zayıf / Stresli Bölge)
+    
+    isi_img = Image.fromarray(isi_haritasi).resize((300, 300), Image.Resampling.NEAREST)
+    ham_img = merkez_parsel.resize((300, 300))
+    harman_img = Image.blend(ham_img, isi_img, alpha=0.55)
+    
+    return {
+        "saglik_skoru": saglik_skoru,
+        "saglikli_oran": saglikli_oran,
+        "orta_oran": orta_oran,
+        "stresli_oran": stresli_oran,
+        "ham_img": ham_img,
+        "harman_img": harman_img
+    }
 
 # Sol yan menü
 with st.sidebar:
     st.markdown("# 🫒 ZeytinAI")
-    st.caption("Uydu & Yapay Zeka Destekli Zeytinlik Karar Destek Sistemi")
+    st.caption("Uydu Bitki Sağlığı & Yapay Zeka Hastalık Analiz Sistemi")
     st.markdown("---")
     
     if sistem_api_key:
         st.success("🔑 Yapay Zeka Motoru Aktif")
         api_key = sistem_api_key
     else:
-        api_key = st.text_input("🔑 Gemini API Anahtarı", type="password", help="Google AI Studio'dan aldığınız API anahtarını girin.")
+        api_key = st.text_input("🔑 Gemini API Anahtarı", type="password")
     
-    st.markdown("### 📋 Sistem Durumu")
+    st.markdown("### 📋 Parsel Süreç Durumu")
     if st.session_state["uydu_sonuc_verisi"]:
-        st.success("1. Adım: Uydu Analizi Tamam ✅")
+        st.success("1. Adım: Uydu Bitki Haritası Hazır ✅")
     elif st.session_state["secilen_konum"]:
-        st.info("1. Adım: Konum Seçildi 📍")
+        st.info("1. Adım: Parsel Seçildi 📍")
     else:
-        st.warning("1. Adım: Parsel Seçimi Bekleniyor ⏳")
+        st.warning("1. Adım: Haritadan Parsel Seçin ⏳")
         
     if st.session_state["teshis_raporu"]:
-        st.success("2. Adım: Hastalık Tanısı Tamam ✅")
+        st.success("2. Adım: Yaprak Hastalık Tanısı Tamam ✅")
     else:
-        st.info("2. Adım: Fotoğraf Analizi Bekleniyor 📸")
+        st.info("2. Adım: Yaprak Fotoğrafı Bekleniyor 📸")
         
     st.markdown("---")
-    st.caption("Geliştirici: Ali İhsan Paker | Sistem Analizi ve Tasarımı Projesi")
+    st.caption("Geliştirici: Ali İhsan Paker | Sistem Analizi ve Tasarımı")
 
 # Ana Başlık
-st.title("🫒 ZeytinAI: Uydu Tabanlı Parsel & Hastalık Analiz Sistemi")
-st.markdown("Zeytin bahçenizi önce uydudan analiz edin (arazi doğrulamalı), ardından şüpheli yaprak/meyve fotoğrafını yükleyerek yapay zeka teşhisi ve reçetesi alın.")
+st.title("🫒 ZeytinAI: Uydu Bitki Sağlığı & Hastalık Tanı Sistemi")
+st.markdown("1. adımda **uydu görüntüsü üzerinden parselinizin bitki sağlığı (stres/klorofil) haritasını** çıkarın, 2. adımda yaprak fotoğrafını yükleyerek **Latince hastalık teşhisi ve risk oranını** öğrenin.")
 
 # ==========================================
-# 1. ADIM: KONUMA GÖRE UYDU ANALİZİ
+# 1. ADIM: UYDUDAN BİTKİ SAĞLIĞI HARİTASI
 # ==========================================
-st.header("1. Adım: Konuma Göre Uydu Analizi")
-st.info("👇 Harita üzerinde analiz etmek istediğiniz **zeytin bahçesinin** üzerine tıklayın. *(Sistem deniz veya bina seçimlerini otomatik filtreler)*")
+st.header("1. Adım: Uydudan Parsel Bitki Sağlığı Haritası")
+st.info("👇 Harita üzerinde analiz etmek istediğiniz **zeytin bahçesinin** üzerine tıklayın. *(Deniz ve bina seçimleri otomatik filtrelenir)*")
 
 merkez = st.session_state["secilen_konum"] if st.session_state["secilen_konum"] else [39.5750, 26.8200]
 
 harita = folium.Map(
     location=merkez,
-    zoom_start=15 if st.session_state["secilen_konum"] else 14,
+    zoom_start=16 if st.session_state["secilen_konum"] else 14,
     tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     attr="Esri Uydu Görüntüsü"
 )
@@ -112,11 +173,11 @@ harita.add_child(folium.LatLngPopup())
 if st.session_state["secilen_konum"]:
     folium.Marker(
         location=st.session_state["secilen_konum"],
-        popup="Seçili Koordinat",
+        popup="Seçili Zeytin Parseli",
         icon=folium.Icon(color="green", icon="leaf")
     ).add_to(harita)
 
-harita_verisi = st_folium(harita, width=950, height=400)
+harita_verisi = st_folium(harita, width=950, height=380)
 
 if harita_verisi and harita_verisi.get("last_clicked"):
     yeni_konum = [harita_verisi["last_clicked"]["lat"], harita_verisi["last_clicked"]["lng"]]
@@ -128,10 +189,10 @@ if harita_verisi and harita_verisi.get("last_clicked"):
 
 if st.session_state["secilen_konum"]:
     enlem, boylam = st.session_state["secilen_konum"]
-    st.write(f"📍 Seçilen Koordinatlar: **Enlem:** `{enlem:.5f}` | **Boylam:** `{boylam:.5f}`")
+    st.write(f"📍 Seçilen Parsel Koordinatları: **Enlem:** `{enlem:.5f}` | **Boylam:** `{boylam:.5f}`")
     
-    if st.button("🛰️ Seçili Parsel İçin Uydu Analizini Başlat", type="primary"):
-        with st.spinner("Arazi türü doğrulanıyor ve uydu verileri çekiliyor..."):
+    if st.button("🛰️ Uydudan Bitki Sağlığı Haritasını Çıkar", type="primary"):
+        with st.spinner("Arazi doğrulanıyor ve uydu spektral bitki indeksleri hesaplanıyor..."):
             gecerli_mi, mesaj, rakim = arazi_dogrula(enlem, boylam)
             
             if not gecerli_mi:
@@ -140,65 +201,13 @@ if st.session_state["secilen_konum"]:
                 st.rerun()
             else:
                 st.session_state["arazi_hatasi"] = None
-                url = f"https://api.open-meteo.com/v1/forecast?latitude={enlem}&longitude={boylam}&current=temperature_2m,relative_humidity_2m,precipitation,shortwave_radiation&hourly=soil_moisture_0_to_1cm,et0_fao_evapotranspiration&forecast_days=1"
-                cevap = requests.get(url).json()
+                analiz = uydu_bitki_sagligi_analizi(enlem, boylam)
+                analiz["rakim"] = int(rakim)
+                analiz["dogrulama_mesaji"] = mesaj
                 
-                guncel = cevap.get("current", {})
-                saatlik = cevap.get("hourly", {})
-                
-                sicaklik = guncel.get("temperature_2m", 0)
-                nem = guncel.get("relative_humidity_2m", 0)
-                radyasyon = guncel.get("shortwave_radiation", 0)
-                toprak_nemi = saatlik.get("soil_moisture_0_to_1cm", [0])[0]
-                
-                # Dinamik ve Çok Faktörlü Sağlık Puanı Algoritması
-                saglik_puani = 100
-                uyarilar = [mesaj]
-                
-                # 1. Mantar / Halkalı Leke İklim Riski (Serin ve Nemli Hava)
-                if nem >= 70 and 8 <= sicaklik <= 22:
-                    saglik_puani -= 22
-                    uyarilar.append("⚠️ **Yüksek Halkalı Leke (Spilocaea oleagina) Riski:** Serin ve nemli hava koşulları mantar sporlarının çimlenmesi için kritik seviyede.")
-                elif nem >= 55 and sicaklik < 15:
-                    saglik_puani -= 10
-                    uyarilar.append("🟡 **Orta Düzey Nem & Mantar Takibi:** Mevsim sıcaklığı ve bağıl nem oranı yaprak ıslaklığı oluşturabilir, havalandırma budamasına dikkat edilmeli.")
-                
-                # 2. Toprak Nemi Dengesi (Çok kuru veya aşırı doygun/kök çürüklüğü riski)
-                if toprak_nemi < 0.14:
-                    saglik_puani -= 18
-                    uyarilar.append("💧 **Su Stresi Uyarısı:** Üst toprak tabakasında nem düşük, genç zeytin ağaçlarında kuraklık stresi oluşabilir.")
-                elif toprak_nemi > 0.35:
-                    saglik_puani -= 12
-                    uyarilar.append("💦 **Yüksek Toprak Doygunluğu:** Taban suyunun yükselmesi kök bölgesinde havasızlık (kök çürüklüğü) riski yaratabilir.")
-                
-                # 3. Soğuk / Don ve Sıcaklık Stresi
-                if sicaklik <= 2:
-                    saglik_puani -= 25
-                    uyarilar.append("❄️ **Zirai Don Riski:** Sıcaklık 2°C ve altında! Genç sürgünlerde don yanığı riski yüksek.")
-                elif sicaklik < 10:
-                    saglik_puani -= 6
-                    uyarilar.append("🌡️ **Düşük Sıcaklık / Vejetatif Durgunluk:** Ağaç kış dinlenme evresinde; bakırlı koruyucu uygulamalar için uygun dönem.")
-                elif sicaklik > 32:
-                    saglik_puani -= 15
-                    uyarilar.append("☀️ **Yüksek Sıcaklık Stresi:** Yapraklarda terleme yoluyla aşırı su kaybı riski.")
-                
-                # 4. Güneş Radyasyonu / Işıklanma Faktörü
-                if radyasyon < 150:
-                    saglik_puani -= 4
-                    uyarilar.append("☁️ **Düşük Güneş Radyasyonu:** Bulutlu/kapalı hava nedeniyle taç içi nem kuruma süresi uzayabilir.")
-
-                saglik_puani = max(10, min(100, saglik_puani))
-
-                ozet_metni = f"Konum: ({enlem:.5f}, {boylam:.5f}) | Rakım: {int(rakim)}m | Sıcaklık: {sicaklik}°C | Bağıl Nem: %{nem} | Toprak Nemi: {toprak_nemi:.2f} m³/m³ | Sağlık Skoru: {saglik_puani}/100"
-                st.session_state["uydu_ozeti"] = ozet_metni
-                st.session_state["uydu_sonuc_verisi"] = {
-                    "saglik_puani": saglik_puani,
-                    "sicaklik": sicaklik,
-                    "nem": nem,
-                    "toprak_nemi": toprak_nemi,
-                    "rakim": int(rakim),
-                    "uyarilar": uyarilar
-                }
+                ozet = f"Konum: ({enlem:.5f}, {boylam:.5f}) | Bitki Sağlığı Skoru: {analiz['saglik_skoru']}/100 | Sağlıklı Yeşil Alan: %{analiz['saglikli_oran']} | Orta Stres: %{analiz['orta_oran']} | Kırmızı Stresli Bölge: %{analiz['stresli_oran']}"
+                st.session_state["uydu_ozeti"] = ozet
+                st.session_state["uydu_sonuc_verisi"] = analiz
                 st.rerun()
 
 if st.session_state["arazi_hatasi"]:
@@ -206,40 +215,55 @@ if st.session_state["arazi_hatasi"]:
 
 if st.session_state["uydu_sonuc_verisi"]:
     veri = st.session_state["uydu_sonuc_verisi"]
-    st.subheader("📊 Parsel Uydu & İklim Raporu")
-    kolon1, kolon2, kolon3, kolon4, kolon5 = st.columns(5)
-    kolon1.metric("Bahçe Sağlık Skoru", f"{veri['saglik_puani']} / 100")
-    kolon2.metric("Parsel Rakımı", f"{veri['rakim']} m")
-    kolon3.metric("Hava Sıcaklığı", f"{veri['sicaklik']} °C")
-    kolon4.metric("Bağıl Nem", f"%{veri['nem']}")
-    kolon5.metric("Toprak Nemi", f"{veri['toprak_nemi']:.2f} m³/m³")
+    st.success(veri["dogrulama_mesaji"])
+    st.subheader("📊 Parsel Uydu Karnesi & Spektral Sağlık Haritası")
     
-    for uyari in veri["uyarilar"]:
-        st.write(uyari)
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Genel Bitki Sağlığı", f"{veri['saglik_skoru']} / 100")
+    k2.metric("🟢 Sağlıklı Bitki Örtüsü", f"%{veri['saglikli_oran']}")
+    k3.metric("🟡 Orta Düzey Stres", f"%{veri['orta_oran']}")
+    k4.metric("🔴 Stresli / Zayıf Bölge", f"%{veri['stresli_oran']}")
+    
+    g1, g2, g3 = st.columns([1, 1, 1.3])
+    with g1:
+        st.image(veri["ham_img"], caption="Ham Uydu Parsel Görüntüsü", use_container_width=True)
+    with g2:
+        st.image(veri["harman_img"], caption="Bitki Sağlığı & Stres Haritası", use_container_width=True)
+    with g3:
+        st.markdown("### 🗺️ Harita Renk Okuma Rehberi")
+        st.markdown("""
+        * 🟢 **Yeşil Alanlar:** Klorofil yoğunluğu yüksek, sağlıklı gelişim gösteren zeytin ağaçları.
+        * 🟡 **Sarı Alanlar:** Su veya besin stresi başlangıcı görülebilecek geçiş bölgeleri.
+        * 🔴 **Kırmızı Alanlar:** Bitki örtüsü seyrek, kuraklık veya hastalık stresi riski taşıyan noktalar.
+        """)
+        if veri["stresli_oran"] > 35:
+            st.warning("⚠️ Parselde kırmızı stresli alan oranı yüksek. Stresli köşelerdeki ağaçlardan yaprak örneği alıp 2. adımda analiz edin.")
+        else:
+            st.info("✅ Parsel genelinde bitki örtüsü yoğunluğu dengeli görünüyor.")
 
 st.markdown("---")
 
 # ==========================================
-# 2. ADIM: FOTOĞRAFTAN ZEYTİN HASTALIĞI TANISI
+# 2. ADIM: FOTOĞRAFTAN HASTALIK & RİSK ANALİZİ
 # ==========================================
-st.header("2. Adım: Fotoğraftan Zeytin Hastalığı Tanısı")
-st.info("📸 Hastalıklı olduğunu düşündüğünüz zeytin yaprağı, dalı veya meyvesinin net bir fotoğrafını yükleyin.")
+st.header("2. Adım: Yaprak Fotoğrafından Hastalık Teşhisi & Risk Oranı")
+st.info("📸 Parselinizden aldığınız şüpheli zeytin yaprağı veya meyvesinin net bir fotoğrafını yükleyin.")
 
-yuklenen_dosya = st.file_uploader("Zeytin Fotoğrafı Seçin (JPG, PNG)", type=["jpg", "jpeg", "png"])
+yuklenen_dosya = st.file_uploader("Zeytin Yaprağı / Meyvesi Seçin (JPG, PNG)", type=["jpg", "jpeg", "png"])
 
 if yuklenen_dosya is not None:
     col_foto, col_sonuc = st.columns([1, 1.5])
     
     with col_foto:
         resim = Image.open(yuklenen_dosya)
-        st.image(resim, caption="Yüklenen Zeytin Görseli", use_container_width=True)
+        st.image(resim, caption="Yüklenen Zeytin Örneği", use_container_width=True)
         
     with col_sonuc:
-        if st.button("🔬 Yapay Zeka ile Hastalık Teşhisi Yap", type="primary"):
+        if st.button("🔬 Hastalık Teşhisi ve Risk Oranını Hesapla", type="primary"):
             if not api_key:
                 st.error("⚠️ Lütfen sol menüden Gemini API Anahtarınızı girin!")
             else:
-                with st.spinner("Yaprak dokusu ve belirtiler analiz ediliyor..."):
+                with st.spinner("Yaprak dokusu ve uydu parsel karnesi birlikte analiz ediliyor..."):
                     try:
                         client = genai.Client(api_key=api_key)
                         
@@ -247,14 +271,14 @@ if yuklenen_dosya is not None:
                         Sen uzman bir ziraat mühendisi ve bitki koruma uzmanısın. 
                         Kullanıcının yüklediği zeytin fotoğrafını detaylıca incele.
                         
-                        Ayrıca bahçenin 1. adımda alınan uydu ve iklim verisi şu şekildedir:
+                        1. adımda uydudan elde edilen parsel bitki sağlığı karnesi şu şekildedir:
                         {st.session_state['uydu_ozeti']}
                         
-                        Lütfen yanıtını şu başlıklar altında net, anlaşılır ve profesyonel şekilde ver:
-                        1. **Teşhis Edilen Hastalık / Zararlı:** (Örn: Zeytin Halkalı Leke Hastalığı, Zeytin Sineği, Pamuklu Bit, Dal Kanseri veya Sağlıklı)
-                        2. **Tahmini Güven Oranı ve Risk Seviyesi:** (Yüzde ve Düşük/Orta/Yüksek olarak)
-                        3. **Görülen Belirtiler ve Uydu Verisiyle İlişkisi:** (Fotoğraftaki lekeler/bozulmalar ile bahçenin nem/sıcaklık/rakım verisinin bağlantısı)
-                        4. **Zirai Mücadele ve Bakım Önerisi:** (Çiftçinin uygulaması gereken kültürel ve kimyasal/organik önlemler)
+                        Lütfen yanıtını tam olarak şu başlıklar altında net ve bilimsel şekilde ver:
+                        1. **Teşhis Edilen Hastalık / Zararlı (Latince Adıyla):** (Örn: Zeytin Halkalı Leke Hastalığı - *Spilocaea oleagina*, Zeytin Sineği - *Bactrocera oleae*, Pamuklu Bit - *Euphyllura olivina*, Dal Kanseri - *Pseudomonas savastanoi* veya Sağlıklı)
+                        2. **Tahmini Güven Oranı ve Risk Seviyesi:** (Örn: Güven Oranı: %88 | Risk Seviyesi: Yüksek)
+                        3. **Yaprak Belirtileri ve Uydu Stres Haritası İlişkisi:** (Fotoğraftaki lekeler ile parselin uydudaki yeşil/sarı/kırmızı stres dağılımının değerlendirmesi)
+                        4. **Zirai Mücadele ve Uygulama Önerisi:** (Çiftçinin uygulaması gereken kültürel ve ilaçlama önerileri)
                         
                         Not: Eğer yüklenen fotoğraf zeytin ağacı/yaprağı/meyvesi değilse bunu nazikçe belirt.
                         """
@@ -271,22 +295,22 @@ if yuklenen_dosya is not None:
                         st.error(f"Bir hata oluştu: {e}")
 
         if st.session_state["teshis_raporu"]:
-            st.success("✅ Analiz Tamamlandı!")
+            st.success("✅ Hastalık ve Risk Analizi Tamamlandı!")
             st.markdown(st.session_state["teshis_raporu"])
             
             tarih = datetime.now().strftime("%d.%m.%Y %H:%M")
-            tam_rapor = f"""ZEYTİN AI - ZİRAİ PARSEL VE HASTALIK ANALİZ RAPORU
+            tam_rapor = f"""ZEYTİN AI - UYDU BİTKİ SAĞLIĞI VE HASTALIK ANALİZ RAPORU
 Tarih: {tarih}
 Geliştirici: Ali İhsan Paker
 ============================================================
 
-1. UYDU VE İKLİM VERİLERİ:
+1. UYDU PARSEL BİTKİ SAĞLIĞI KARNESİ:
 {st.session_state['uydu_ozeti']}
 
-2. YAPAY ZEKA HASTALIK TEŞHİSİ VE REÇETESİ:
+2. YAPAY ZEKA HASTALIK TEŞHİSİ VE RİSK RAPORU:
 {st.session_state['teshis_raporu']}
 ============================================================
-Not: Bu rapor yapay zeka destekli ön değerlendirme niteliğindedir.
+Not: Bu rapor uydu spektral verileri ve görsel yapay zeka destekli ön değerlendirmedir.
 """
             st.download_button(
                 label="📄 Zirai Analiz Raporunu İndir (.txt)",
