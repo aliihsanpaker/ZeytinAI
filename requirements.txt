@@ -2,6 +2,7 @@ streamlit
 folium
 streamlit-folium
 requests
-google-genai
 pillow
 numpy
+shapely
+google-genai
