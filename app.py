@@ -8,7 +8,10 @@ import math
 st.set_page_config(page_title="ZeytinAI - 1. Adım: Parsel Seçimi", page_icon="🫒", layout="wide")
 
 st.title("🫒 ZeytinAI: 1. Adım — Parsel Sınırı Seçimi")
-st.markdown("Haritada ister **sol üstteki çokgen (poligon) aracıyla** tarlanızın sınırlarını çizin, ister **haritaya tek tık yaparak** seçtiğiniz noktanın **100 metre çapındaki** alanını otomatik belirleyin.")
+st.markdown(
+    "Haritada ister **sol üstteki çokgen (poligon) aracıyla** tarlanızın sınırlarını çizin, "
+    "ister **haritaya tek tık yaparak** seçtiğiniz noktanın **100 metre çapındaki** alanını otomatik belirleyin."
+)
 
 # Kalıcı Hafıza (Session State)
 if "parsel_poligon" not in st.session_state:
@@ -19,16 +22,14 @@ if "secim_tipi" not in st.session_state:
 # 100 Metre Çap (50 Metre Yarıçap) Dairesel Poligon Üretici
 def cember_poligon_olustur(lat, lon, yaricap_metre=50, nokta_sayisi=64):
     koordinatlar = []
-    # 1 derece enlem yaklaşık 111.320 metredir
     d_lat = yaricap_metre / 111320.0
-    # 1 derece boylam enleme göre kosinüs ile değişir
     d_lon = yaricap_metre / (111320.0 * math.cos(math.radians(lat)))
 
     for i in range(nokta_sayisi):
         aci = 2 * math.pi * i / nokta_sayisi
         p_lat = lat + d_lat * math.sin(aci)
         p_lon = lon + d_lon * math.cos(aci)
-        koordinatlar.append((p_lon, p_lat))  # Shapely (lon, lat) sırası kullanır
+        koordinatlar.append((p_lon, p_lat))
     koordinatlar.append(koordinatlar[0])
     return Polygon(koordinatlar)
 
@@ -44,7 +45,7 @@ def alan_hesapla_m2(poligon):
     olcekli_poligon = Polygon(olcekli_noktalar)
     return round(olcekli_poligon.area, 1)
 
-# Harita Oluşturma (Varsayılan: Edremit / Altınoluk zeytinlik bölgesi)
+# Harita Oluşturma
 merkez = [39.5750, 26.8200]
 if st.session_state["parsel_poligon"] is not None:
     merkez = [st.session_state["parsel_poligon"].centroid.y, st.session_state["parsel_poligon"].centroid.x]
@@ -56,7 +57,7 @@ harita = folium.Map(
     attr="Esri Uydu Görüntüsü"
 )
 
-# Sol Üste Parsel Çizim Aracı (Sadece Poligon ve Dikdörtgen açık)
+# Sol Üste Parsel Çizim Aracı
 draw = Draw(
     export=False,
     position="topleft",
@@ -97,7 +98,7 @@ if harita_cikti and harita_cikti.get("last_active_drawing"):
         st.session_state["secim_tipi"] = "Kullanıcı Çizimi (Özel Parsel Poligonu)"
         st.rerun()
 
-# 2. Durum: Kullanıcı Haritada Tek Noktaya Tıkladıysa (100 Metre Çap = 50m Yarıçap)
+# 2. Durum: Kullanıcı Haritada Tek Noktaya Tıkladıysa (100 Metre Çap)
 elif harita_cikti and harita_cikti.get("last_clicked"):
     tik_lat = harita_cikti["last_clicked"]["lat"]
     tik_lon = harita_cikti["last_clicked"]["lng"]
@@ -111,5 +112,9 @@ elif harita_cikti and harita_cikti.get("last_clicked"):
 if st.session_state["parsel_poligon"] is not None:
     alan_m2 = alan_hesapla_m2(st.session_state["parsel_poligon"])
     alan_donum = round(alan_m2 / 1000.0, 2)
+    tip_yazisi = st.session_state["secim_tipi"]
 
-    st.success(f"✅ Parsel Başarıyla Seçildi! — **{st.session_state['secim_tip
+    st.success(f"✅ Parsel Başarıyla Seçildi! — **{tip_yazisi}**")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Seçim Yöntemi", "Poligon" if "Çizimi" in tip_yazisi else "100m Çap Daire")
+    c2.metric("Parsel Alanı (m²)", f"{alan_m2:,.
