@@ -57,14 +57,15 @@ def arazi_dogrula(lat, lon):
         tip = geo_res.get("type", "")
         adres = geo_res.get("address", {})
         
-        yasakli_kategoriler = ["building", "shop", "amenity", "tourism", "office", "industrial"]
-        yasakli_tipler = ["house", "apartments", "commercial", "retail", "school", "hospital", "hotel", "residential", "parking"]
+        # Sadece nokta atışı gerçek bina/yapı etiketlerini engelle (mahalle genelini değil)
+        yasakli_kategoriler = ["building", "shop", "amenity", "office", "industrial"]
+        yasakli_tipler = ["house", "apartments", "commercial", "retail", "school", "hospital", "hotel", "parking", "yes"]
         
         if kategori in yasakli_kategoriler or tip in yasakli_tipler or "building" in adres:
-            yer_adi = geo_res.get("display_name", "Yerleşim Alanı").split(",")[0]
-            return False, f"🏢 **Geçersiz Parsel (Yapı / Yerleşim Alanı):** Seçtiğiniz noktada bina tespit edildi (*{yer_adi}*). Lütfen yeşil bir zeytinlik parseli seçin.", rakim
+            yer_adi = geo_res.get("display_name", "Yapı Alanı").split(",")[0]
+            return False, f"🏢 **Geçersiz Parsel (Yapı / Bina Alanı):** Seçtiğiniz noktada yapı tespit edildi (*{yer_adi}*). Lütfen ağaçlık parseli seçin.", rakim
 
-        return True, f"✅ Tarım / Zeytinlik Parseli Doğrulandı (Rakım: {int(rakim)}m)", rakim
+        return True, f"✅ Zeytinlik / Tarım Parseli Doğrulandı (Rakım: {int(rakim)}m)", rakim
     except Exception:
         return True, "✅ Parsel Koordinatı Doğrulandı", 50
 
