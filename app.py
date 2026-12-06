@@ -8,10 +8,6 @@ import math
 st.set_page_config(page_title="ZeytinAI - 1. Adım: Parsel Seçimi", page_icon="🫒", layout="wide")
 
 st.title("🫒 ZeytinAI: 1. Adım — Parsel Sınırı Seçimi")
-st.markdown(
-    "Haritada ister **sol üstteki çokgen (poligon) aracıyla** tarlanızın sınırlarını çizin, "
-    "ister **haritaya tek tık yaparak** seçtiğiniz noktanın **100 metre çapındaki** alanını otomatik belirleyin."
-)
 
 # Kalıcı Hafıza (Session State)
 if "parsel_poligon" not in st.session_state:
@@ -45,10 +41,28 @@ def alan_hesapla_m2(poligon):
     olcekli_poligon = Polygon(olcekli_noktalar)
     return round(olcekli_poligon.area, 1)
 
-# Harita Oluşturma
+# Kullanıcıya Net Seçim Modu Sun
+secim_modu = st.radio(
+    "Parsel Seçim Yöntemini Belirleyin:",
+    [
+        "📍 Tek Nokta İşaretle (Otomatik 100 Metre Çap)",
+        "✏️ Tarla Sınırlarını Kendim Çizeceğim (Poligon)"
+    ],
+    horizontal=True
+)
+
+if "Tek Nokta" in secim_modu:
+    st.info("Harita üzerinde zeytin bahçenizin ortasına **tek bir kez tıklayın**; sistem 100 metre çapında dairesel alanı otomatik belirleyecektir.")
+else:
+    st.info("Sol üstteki **beşgen (Poligon)** veya **kare** aracına tıklayın, tarlanızın köşelerini tek tek işaretleyin ve ilk noktaya tekrar tıklayarak çizimi tamamlayın.")
+
+# Harita Merkezi
 merkez = [39.5750, 26.8200]
 if st.session_state["parsel_poligon"] is not None:
-    merkez = [st.session_state["parsel_poligon"].centroid.y, st.session_state["parsel_poligon"].centroid.x]
+    merkez = [
+        st.session_state["parsel_poligon"].centroid.y,
+        st.session_state["parsel_poligon"].centroid.x
+    ]
 
 harita = folium.Map(
     location=merkez,
@@ -57,21 +71,22 @@ harita = folium.Map(
     attr="Esri Uydu Görüntüsü"
 )
 
-# Sol Üste Parsel Çizim Aracı
-draw = Draw(
-    export=False,
-    position="topleft",
-    draw_options={
-        "polyline": False,
-        "rectangle": True,
-        "polygon": True,
-        "circle": False,
-        "marker": False,
-        "circlemarker": False,
-    },
-    edit_options={"edit": True, "remove": True}
-)
-draw.add_to(harita)
+# Sadece "Poligon Çiz" modu seçiliyse çizim aracını haritaya ekle
+if "Kendim Çizeceğim" in secim_modu:
+    draw = Draw(
+        export=False,
+        position="topleft",
+        draw_options={
+            "polyline": False,
+            "rectangle": True,
+            "polygon": True,
+            "circle": False,
+            "marker": False,
+            "circlemarker": False,
+        },
+        edit_options={"edit": False, "remove": False}
+    )
+    draw.add_to(harita)
 
 # Seçili Parsel Varsa Haritada Yeşil Sınırla Göster
 if st.session_state["parsel_poligon"] is not None:
@@ -89,24 +104,26 @@ if st.session_state["parsel_poligon"] is not None:
 # Haritayı Ekrana Bas
 harita_cikti = st_folium(harita, width=1000, height=480)
 
-# 1. Durum: Kullanıcı Kalemle Poligon Çizdiyse
-if harita_cikti and harita_cikti.get("last_active_drawing"):
-    cizim = harita_cikti["last_active_drawing"]["geometry"]
-    yeni_poligon = shape(cizim)
-    if st.session_state["parsel_poligon"] != yeni_poligon:
-        st.session_state["parsel_poligon"] = yeni_poligon
-        st.session_state["secim_tipi"] = "Kullanıcı Çizimi (Özel Parsel Poligonu)"
-        st.rerun()
+# MOD 1: Tek Nokta Seçimi (100 Metre Çap)
+if "Tek Nokta" in secim_modu:
+    if harita_cikti and harita_cikti.get("last_clicked"):
+        tik_lat = harita_cikti["last_clicked"]["lat"]
+        tik_lon = harita_cikti["last_clicked"]["lng"]
+        yeni_daire = cember_poligon_olustur(tik_lat, tik_lon, yaricap_metre=50)
+        if st.session_state["parsel_poligon"] != yeni_daire:
+            st.session_state["parsel_poligon"] = yeni_daire
+            st.session_state["secim_tipi"] = "Otomatik 100 Metre Çap Seçimi (50m Yarıçap)"
+            st.rerun()
 
-# 2. Durum: Kullanıcı Haritada Tek Noktaya Tıkladıysa (100 Metre Çap)
-elif harita_cikti and harita_cikti.get("last_clicked"):
-    tik_lat = harita_cikti["last_clicked"]["lat"]
-    tik_lon = harita_cikti["last_clicked"]["lng"]
-    yeni_daire = cember_poligon_olustur(tik_lat, tik_lon, yaricap_metre=50)
-    if st.session_state["parsel_poligon"] != yeni_daire:
-        st.session_state["parsel_poligon"] = yeni_daire
-        st.session_state["secim_tipi"] = "Otomatik 100 Metre Çap Seçimi (50m Yarıçap)"
-        st.rerun()
+# MOD 2: Kullanıcı Poligon Çizimi
+else:
+    if harita_cikti and harita_cikti.get("last_active_drawing"):
+        cizim = harita_cikti["last_active_drawing"]["geometry"]
+        yeni_poligon = shape(cizim)
+        if st.session_state["parsel_poligon"] != yeni_poligon:
+            st.session_state["parsel_poligon"] = yeni_poligon
+            st.session_state["secim_tipi"] = "Kullanıcı Çizimi (Özel Parsel Poligonu)"
+            st.rerun()
 
 # Seçim Sonucu Özeti
 if st.session_state["parsel_poligon"] is not None:
