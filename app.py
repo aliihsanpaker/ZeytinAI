@@ -201,7 +201,7 @@ def parsel_uydu_analizi(poligon):
         s_oran = round((np.sum(saglikli) / toplam_ic_piksel) * 100, 1)
         o_oran = round((np.sum(orta) / toplam_ic_piksel) * 100, 1)
         st_oran = round((np.sum(stresli) / toplam_ic_piksel) * 100, 1)
-        skor = int(min(100, max(15, (s_oran * 1.1) + (o_oran * 0.55))))
+        skor = int(min(100, max(15, s_oran + (o_oran * 0.5))))
 
         isi_arr = maskeli_ham_arr.copy()
         isi_arr[saglikli] = [34, 197, 94]
