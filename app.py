@@ -7,15 +7,15 @@ from PIL import Image, ImageDraw
 import numpy as np
 import requests
 from io import BytesIO
+from google import genai
+from datetime import datetime
 import math
 
 st.set_page_config(
-    page_title="ZeytinAI - 2. Adım: Parsel Maskeleme ve Uydu İndeksleri",
+    page_title="ZeytinAI - Uydu & Yapay Zeka Bitki Sağlığı Sistemi",
     page_icon="🫒",
     layout="wide"
 )
-
-st.title("🫒 ZeytinAI: Parsel Bazlı Uydu Bitki Sağlığı & İndeks Analizi")
 
 # Kalıcı Hafıza (Session State)
 if "parsel_poligon" not in st.session_state:
@@ -26,6 +26,16 @@ if "uydu_analiz" not in st.session_state:
     st.session_state["uydu_analiz"] = None
 if "arazi_hatasi" not in st.session_state:
     st.session_state["arazi_hatasi"] = None
+if "teshis_raporu" not in st.session_state:
+    st.session_state["teshis_raporu"] = None
+
+# API Anahtarını Secrets Kasasından Kontrol Et
+sistem_api_key = ""
+try:
+    if "GEMINI_API_KEY" in st.secrets:
+        sistem_api_key = st.secrets["GEMINI_API_KEY"]
+except Exception:
+    pass
 
 # 100 Metre Çap (50m Yarıçap) Dairesel Poligon Üretici
 def cember_poligon_olustur(lat, lon, yaricap_metre=50, nokta_sayisi=64):
@@ -49,7 +59,7 @@ def alan_hesapla_m2(poligon):
     olcekli = [(x * metre_lon, y * metre_lat) for x, y in poligon.exterior.coords]
     return round(Polygon(olcekli).area, 1)
 
-# Enlem/Boylamı Harita Karosu (Tile) ve Piksel Koordinatına Çevirme
+# Enlem/Boylamı Harita Karosu (Tile) Piksel Koordinatına Çevirme
 def latlon_to_global_pixel(lat_deg, lon_deg, zoom):
     lat_rad = math.radians(lat_deg)
     n = 2.0 ** zoom
@@ -57,29 +67,45 @@ def latlon_to_global_pixel(lat_deg, lon_deg, zoom):
     y = (1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n * 256.0
     return x, y
 
-# Arazi Türü Doğrulama (Deniz ve Bina Kontrolü)
-def arazi_dogrula(lat, lon):
+# Çok Noktalı Arazi Türü Doğrulama (Merkez + Köşeler Deniz ve Bina Kontrolü)
+def parsel_arazi_dogrula(poligon):
     try:
-        elev_url = f"https://api.open-meteo.com/v1/elevation?latitude={lat}&longitude={lon}"
+        m_lat = poligon.centroid.y
+        m_lon = poligon.centroid.x
+
+        # 1. Deniz / Rakım Kontrolü
+        elev_url = f"https://api.open-meteo.com/v1/elevation?latitude={m_lat}&longitude={m_lon}"
         elev_res = requests.get(elev_url, timeout=5).json()
         rakim = elev_res.get("elevation", [10])[0]
         if rakim <= 0:
-            return False, "Geçersiz Parsel: Seçilen alan deniz veya su kütlesi üzerindedir.", 0
+            return False, "Geçersiz Parsel (Deniz / Su Alanı): Seçilen alan su kütlesi üzerindedir.", 0
 
-        geo_url = (
-            f"https://nominatim.openstreetmap.org/reverse?format=json"
-            f"&lat={lat}&lon={lon}&zoom=18&addressdetails=1"
-        )
-        headers = {"User-Agent": "ZeytinAI-AkademikProje/3.0"}
-        geo_res = requests.get(geo_url, headers=headers, timeout=5).json()
-        kategori = geo_res.get("category", "")
-        tip = geo_res.get("type", "")
-        adres = geo_res.get("address", {})
+        # 2. Merkez + Sınır Noktalarında Yapı / Bina Kontrolü
+        minx, miny, maxx, maxy = poligon.bounds
+        kontrol_noktalari = [
+            (m_lat, m_lon),
+            ((m_lat + maxy) / 2, m_lon),
+            ((m_lat + miny) / 2, m_lon),
+            (m_lat, (m_lon + maxx) / 2),
+            (m_lat, (m_lon + minx) / 2),
+        ]
 
+        headers = {"User-Agent": "ZeytinAI-AkademikProje/4.0"}
         yasakli_kat = ["building", "shop", "amenity", "office", "industrial"]
         yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "parking"]
-        if kategori in yasakli_kat or tip in yasakli_tip or "building" in adres:
-            return False, "Geçersiz Parsel: Seçilen alan yapı/bina üzerindedir.", rakim
+
+        for k_lat, k_lon in kontrol_noktalari:
+            geo_url = (
+                f"https://nominatim.openstreetmap.org/reverse?format=json"
+                f"&lat={k_lat}&lon={k_lon}&zoom=18&addressdetails=1"
+            )
+            geo_res = requests.get(geo_url, headers=headers, timeout=4).json()
+            kategori = geo_res.get("category", "")
+            tip = geo_res.get("type", "")
+            adres = geo_res.get("address", {})
+
+            if kategori in yasakli_kat or tip in yasakli_tip or "building" in adres:
+                return False, "Geçersiz Parsel (Yerleşim / Bina Alanı): Seçilen sınırlar içinde yapı tespit edildi. Lütfen zeytinlik / tarım arazisi seçin.", rakim
 
         return True, f"Tarım / Zeytinlik Parseli Doğrulandı (Rakım: {int(rakim)} m)", rakim
     except Exception:
@@ -90,7 +116,6 @@ def parsel_uydu_analizi(poligon):
     zoom = 17
     minx, miny, maxx, maxy = poligon.bounds
 
-    # Poligonun kapsadığı tüm harita karolarını (tile) bul
     gx1, gy1 = latlon_to_global_pixel(maxy, minx, zoom)
     gx2, gy2 = latlon_to_global_pixel(miny, maxx, zoom)
 
@@ -113,17 +138,14 @@ def parsel_uydu_analizi(poligon):
             tile_img = Image.open(BytesIO(resp.content)).convert("RGB")
             birlesik_img.paste(tile_img, ((tx - tx_min) * 256, (ty - ty_min) * 256))
 
-    # Poligon köşelerini birleşik görüntü piksel koordinatına çevir
     poligon_piksel = []
     for lon, lat in poligon.exterior.coords:
         px, py = latlon_to_global_pixel(lat, lon, zoom)
         poligon_piksel.append((px - tx_min * 256, py - ty_min * 256))
 
-    # Poligon dışını kapatan maske oluştur (1 = Parsel içi, 0 = Parsel dışı)
     maske_img = Image.new("L", birlesik_img.size, 0)
     ImageDraw.Draw(maske_img).polygon(poligon_piksel, outline=1, fill=1)
 
-    # Sadece parselin sınır kutusunu biraz pay bırakarak kırp
     xs = [p[0] for p in poligon_piksel]
     ys = [p[1] for p in poligon_piksel]
     pad = 12
@@ -135,7 +157,6 @@ def parsel_uydu_analizi(poligon):
     kirpilmis_ham = birlesik_img.crop((x0, y0, x1, y1))
     kirpilmis_maske = np.array(maske_img.crop((x0, y0, x1, y1))) == 1
 
-    # Dışarıdaki komşu tarlaları/yolları koyulaştırarak maskeli ham görüntü oluştur
     ham_arr = np.array(kirpilmis_ham, dtype=np.float32)
     maskeli_ham_arr = ham_arr.copy()
     maskeli_ham_arr[~kirpilmis_maske] = maskeli_ham_arr[~kirpilmis_maske] * 0.25
@@ -144,18 +165,20 @@ def parsel_uydu_analizi(poligon):
     R = ham_arr[:, :, 0] / 255.0
     G = ham_arr[:, :, 1] / 255.0
     B = ham_arr[:, :, 2] / 255.0
+    parlaklik = (R + G + B) / 3.0
 
-    # Spektral İndeks Hesaplamaları (Sadece Parsel İçi Pikseller İçin)
-    # 1. NDVI / Bitki Canlılığı
+    # Spektral İndeks Hesaplamaları
+    # 1. NDVI (Bitki Canlılığı)
     ndvi = (G - R) / (G + R + 1e-5)
-    # 2. SAVI / Toprak Etkisinden Arındırılmış Zeytin Tacı İndeksi (L = 0.5)
+    # 2. SAVI (Toprak Etkisinden Arındırılmış Zeytin Tacı)
     savi = ((G - R) / (G + R + 0.5)) * 1.5
-    # 3. NDRE / Kırmızı Kenar Erken Hastalık & Stres İndeksi
+    # 3. NDRE (Kırmızı Kenar Erken Hastalık & Stres)
     ndre = (G - (0.7 * R + 0.3 * B)) / (G + (0.7 * R + 0.3 * B) + 1e-5)
-    # 4. CIrededge / Klorofil & Azot Besin İndeksi
+    # 4. CIrededge (Klorofil & Azot Besin İndeksi)
     cirededge = (G / (R + 0.05)) - 1.0
-    # 5. NDWI / Bitki Su ve Nem Stresi İndeksi
-    ndwi = (G - B) / (G + B + 1e-5)
+    # 5. NDWI (Beton/Çatı Parlaklığı Arındırılmış Bitki Su & Nem İndeksi)
+    ndwi_ham = (G - B) / (G + B + 1e-5)
+    ndwi = np.where((G > R) & (parlaklik < 0.70), ndwi_ham, -0.25)
 
     indeks_sozlugu = {
         "NDVI (Bitki Canlılığı İndeksi)": (ndvi, 0.05, -0.02),
@@ -180,11 +203,10 @@ def parsel_uydu_analizi(poligon):
         st_oran = round((np.sum(stresli) / toplam_ic_piksel) * 100, 1)
         skor = int(min(100, max(15, (s_oran * 1.1) + (o_oran * 0.55))))
 
-        # Isı haritası oluştur (Dışarısı tamamen maskeli kalır)
         isi_arr = maskeli_ham_arr.copy()
-        isi_arr[saglikli] = [34, 197, 94]    # Yeşil: Sağlıklı
-        isi_arr[orta] = [250, 204, 21]       # Sarı: Orta Stres
-        isi_arr[stresli] = [239, 68, 68]     # Kırmızı: Yüksek Stres
+        isi_arr[saglikli] = [34, 197, 94]
+        isi_arr[orta] = [250, 204, 21]
+        isi_arr[stresli] = [239, 68, 68]
 
         isi_img = Image.fromarray(isi_arr.astype(np.uint8)).resize((360, 360), Image.Resampling.NEAREST)
         harman = Image.blend(maskeli_ham_img, isi_img, alpha=0.55)
@@ -204,9 +226,45 @@ def parsel_uydu_analizi(poligon):
     }
 
 # ==========================================
-# BÖLÜM 1: PARSEL SINIRI SEÇİMİ
+# SOL YAN MENÜ (SIDEBAR)
 # ==========================================
-st.header("1. Adım: Parsel Sınırı Seçimi (Poligon veya 100m Çap)")
+with st.sidebar:
+    st.markdown("# 🫒 ZeytinAI")
+    st.caption("Parsel Bazlı Uydu Spektral Analiz & Yapay Zeka Hastalık Teşhis Sistemi")
+    st.markdown("---")
+
+    if sistem_api_key:
+        st.success("🤖 Yapay Zeka Motoru Aktif")
+        api_key = sistem_api_key
+    else:
+        api_key = st.text_input("🔑 Gemini API Anahtarı", type="password")
+
+    st.markdown("### Süreç Durumu")
+    if st.session_state["uydu_analiz"]:
+        st.success("1. Adım: Parsel Uydu Analizi Hazır")
+    elif st.session_state["parsel_poligon"]:
+        st.info("1. Adım: Parsel Sınırı Seçildi")
+    else:
+        st.warning("1. Adım: Haritadan Parsel Seçin")
+
+    if st.session_state["teshis_raporu"]:
+        st.success("2. Adım: Yaprak Hastalık Teşhisi Tamam")
+    else:
+        st.info("2. Adım: Yaprak Fotoğrafı Bekleniyor")
+
+    st.markdown("---")
+    st.caption("Geliştirici: Ali İhsan Paker\nDers: Sistem Analizi ve Tasarımı")
+
+# ==========================================
+# ANA EKRAN BAŞLIĞI
+# ==========================================
+st.title("🫒 ZeytinAI: Uydu Parsel Analizi & Hastalık Tanı Sistemi")
+st.markdown("1. adımda **parsel sınırınızı çizerek veya 100m çaplı nokta seçerek** uydu bitki sağlığı katmanlarını çıkarın; 2. adımda **yaprak fotoğrafı** yükleyerek hastalık teşhisi yapın.")
+
+# ==========================================
+# 1. ADIM: PARSEL SEÇİMİ VE UYDU ANALİZİ
+# ==========================================
+st.header("1. Adım: Parsel Sınırı Seçimi ve Spektral Uydu Analizi")
 
 secim_modu = st.radio(
     "Parsel Seçim Yöntemini Belirleyin:",
@@ -283,9 +341,6 @@ else:
             st.session_state["arazi_hatasi"] = None
             st.rerun()
 
-# ==========================================
-# BÖLÜM 2: SEÇİLİ PARSEL MASKELEME VE İNDEKS ANALİZİ
-# ==========================================
 if st.session_state["parsel_poligon"] is not None:
     poligon = st.session_state["parsel_poligon"]
     alan_m2 = alan_hesapla_m2(poligon)
@@ -302,13 +357,12 @@ if st.session_state["parsel_poligon"] is not None:
             st.session_state["secim_tipi"] = None
             st.session_state["uydu_analiz"] = None
             st.session_state["arazi_hatasi"] = None
+            st.session_state["teshis_raporu"] = None
             st.rerun()
 
     if analiz_baslat:
-        with st.spinner("Parsel sınırları dışındaki alanlar maskeleniyor ve 5 spektral indeks hesaplanıyor..."):
-            m_lat = poligon.centroid.y
-            m_lon = poligon.centroid.x
-            gecerli, mesaj, rakim = arazi_dogrula(m_lat, m_lon)
+        with st.spinner("Parsel doğrulanıyor, dış alanlar maskeleniyor ve 5 spektral indeks hesaplanıyor..."):
+            gecerli, mesaj, rakim = parsel_arazi_dogrula(poligon)
             if not gecerli:
                 st.session_state["arazi_hatasi"] = mesaj
                 st.session_state["uydu_analiz"] = None
@@ -317,48 +371,141 @@ if st.session_state["parsel_poligon"] is not None:
                 sonuc = parsel_uydu_analizi(poligon)
                 sonuc["mesaj"] = mesaj
                 sonuc["alan_donum"] = alan_donum
+                sonuc["alan_m2"] = alan_m2
                 st.session_state["arazi_hatasi"] = None
                 st.session_state["uydu_analiz"] = sonuc
                 st.rerun()
 
-    if st.session_state["arazi_hatasi"]:
-        st.error(st.session_state["arazi_hatasi"])
+if st.session_state["arazi_hatasi"]:
+    st.error(st.session_state["arazi_hatasi"])
 
-    if st.session_state["uydu_analiz"] is not None:
-        veri = st.session_state["uydu_analiz"]
-        st.info(f"📍 {veri['mesaj']} | Analiz Edilen Parsel İçi Piksel Sayısı: **{veri['piksel_sayisi']}**")
+if st.session_state["uydu_analiz"] is not None:
+    veri = st.session_state["uydu_analiz"]
+    st.info(f"📍 {veri['mesaj']} | Alan: **{veri['alan_donum']} Dönüm** | Parsel İçi Piksel: **{veri['piksel_sayisi']}**")
 
-        secili_indeks = st.selectbox(
-            "İncelemek İstediğiniz Uydu İndeks Katmanını Seçin:",
-            list(veri["katmanlar"].keys())
+    secili_indeks = st.selectbox(
+        "İncelemek İstediğiniz Uydu İndeks Katmanını Seçin:",
+        list(veri["katmanlar"].keys())
+    )
+
+    katman = veri["katmanlar"][secili_indeks]
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("İndeks Sağlık Skoru", f"{katman['skor']} / 100")
+    m2.metric("Sağlıklı Alan", f"%{katman['saglikli_oran']}")
+    m3.metric("Orta Stresli Alan", f"%{katman['orta_oran']}")
+    m4.metric("Yüksek Stres / Zayıf Alan", f"%{katman['stresli_oran']}")
+
+    g1, g2, g3 = st.columns([1, 1, 1.2])
+    with g1:
+        st.image(
+            veri["ham_maskeli_img"],
+            caption="Maskelenmiş Ham Parsel (Dış Alanlar Kesildi)",
+            use_container_width=True
+        )
+    with g2:
+        st.image(
+            katman["harita_img"],
+            caption=f"{secili_indeks} Haritası",
+            use_container_width=True
+        )
+    with g3:
+        st.markdown("### Spektral Katman Rehberi")
+        st.markdown(
+            "- **Yeşil Bölgeler:** İlgili indekste yüksek canlılık / yeterli su ve klorofil.\n"
+            "- **Sarı Bölgeler:** Erken stres başlangıcı veya seyrek taç örtüsü.\n"
+            "- **Kırmızı Bölgeler:** Yoğun stres, kuraklık veya hastalık riski taşıyan noktalar.\n\n"
+            "*Parsel sınırının dışındaki komşu tarlalar ve yollar maskelenerek analize dahil edilmemiştir.*"
         )
 
-        katman = veri["katmanlar"][secili_indeks]
+st.markdown("---")
 
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("İndeks Sağlık Skoru", f"{katman['skor']} / 100")
-        m2.metric("Sağlıklı Alan", f"%{katman['saglikli_oran']}")
-        m3.metric("Orta Stresli Alan", f"%{katman['orta_oran']}")
-        m4.metric("Yüksek Stres / Zayıf Alan", f"%{katman['stresli_oran']}")
+# ==========================================
+# 2. ADIM: YAPRAK FOTOĞRAFINDAN HASTALIK TEŞHİSİ
+# ==========================================
+st.header("2. Adım: Yaprak Fotoğrafından Hastalık Teşhisi & Risk Oranı")
+st.info("Parselinizden aldığınız şüpheli zeytin yaprağı veya meyvesinin net bir fotoğrafını yükleyin.")
 
-        g1, g2, g3 = st.columns([1, 1, 1.2])
-        with g1:
-            st.image(
-                veri["ham_maskeli_img"],
-                caption="Maskelenmiş Ham Parsel (Dış Alanlar Kesildi)",
-                use_container_width=True
-            )
-        with g2:
-            st.image(
-                katman["harita_img"],
-                caption=f"{secili_indeks} Haritası",
-                use_container_width=True
-            )
-        with g3:
-            st.markdown("### Spektral Katman Yorumu")
-            st.markdown(
-                "- **Yeşil Bölgeler:** İlgili indekste yüksek canlılık / yeterli nem ve klorofil.\n"
-                "- **Sarı Bölgeler:** Erken stres başlangıcı veya seyrek taç örtüsü.\n"
-                "- **Kırmızı Bölgeler:** Yoğun stres, kuraklık veya hastalık riski taşıyan ağaçlar.\n\n"
-                "*Not: Parsel sınırının dışındaki komşu tarlalar ve yollar maskelenerek analize dahil edilmemiştir.*"
-            )
+yuklenen_dosya = st.file_uploader("Zeytin Yaprağı / Meyvesi Seçin (JPG, PNG)", type=["jpg", "jpeg", "png"])
+
+if yuklenen_dosya is not None:
+    col_foto, col_sonuc = st.columns([1, 1.5])
+    with col_foto:
+        resim = Image.open(yuklenen_dosya)
+        st.image(resim, caption="Yüklenen Zeytin Örneği", use_container_width=True)
+
+    with col_sonuc:
+        if st.button("🔬 Hastalık Teşhisi ve Risk Oranını Hesapla", type="primary"):
+            if not api_key:
+                st.error("Lütfen sol menüden Gemini API Anahtarınızı girin!")
+            else:
+                with st.spinner("Yaprak dokusu ve parsel uydu indeksleri birlikte analiz ediliyor..."):
+                    try:
+                        if st.session_state["uydu_analiz"] is not None:
+                            u = st.session_state["uydu_analiz"]
+                            ndvi_s = u["katmanlar"]["NDVI (Bitki Canlılığı İndeksi)"]["skor"]
+                            ndre_s = u["katmanlar"]["NDRE (Kırmızı Kenar Erken Stres İndeksi)"]["skor"]
+                            ndwi_s = u["katmanlar"]["NDWI (Bitki Su ve Nem İndeksi)"]["skor"]
+                            uydu_ozet_metni = (
+                                f"Parsel Alanı: {u['alan_donum']} Dönüm ({u['alan_m2']} m2) | "
+                                f"NDVI Skoru: {ndvi_s}/100 | NDRE Erken Stres Skoru: {ndre_s}/100 | "
+                                f"NDWI Su Skoru: {ndwi_s}/100"
+                            )
+                        else:
+                            uydu_ozet_metni = "Henüz parsel uydu analizi yapılmadı; yalnızca yaprak görseli inceleniyor."
+
+                        client = genai.Client(api_key=api_key)
+                        prompt = (
+                            "Sen uzman bir ziraat mühendisi ve bitki koruma uzmanısın.\n"
+                            "Kullanıcının yüklediği zeytin fotoğrafını detaylıca incele.\n"
+                            f"1. adımda uydudan elde edilen parsel spektral karnesi şu şekildedir:\n{uydu_ozet_metni}\n\n"
+                            "Lütfen yanıtını tam olarak şu 4 başlık altında net ve bilimsel şekilde ver:\n"
+                            "1. **Teşhis Edilen Hastalık / Zararlı (Latince Adıyla):** (Örn: Zeytin Halkalı Leke Hastalığı - Spilocaea oleagina)\n"
+                            "2. **Tahmini Güven Oranı ve Risk Seviyesi:** (Örn: Güven Oranı: %88 | Risk Seviyesi: Yüksek)\n"
+                            "3. **Yaprak Belirtileri ve Uydu İndeks Haritası İlişkisi:** (Fotoğraftaki lekeler ile parselin NDVI/NDRE/NDWI skorları arasındaki tutarlılık)\n"
+                            "4. **Zirai Mücadele ve Uygulama Önerisi:** (Çiftçinin uygulaması gereken kültürel ve ilaçlama önlemleri)\n"
+                            "Not: Eğer yüklenen fotoğraf zeytin ağacı/yaprağı/meyvesi değilse bunu nazikçe belirt."
+                        )
+
+                        response = client.models.generate_content(
+                            model="gemini-3.5-flash-lite",
+                            contents=[resim, prompt]
+                        )
+                        st.session_state["teshis_raporu"] = response.text
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Bir hata oluştu: {e}")
+
+if st.session_state["teshis_raporu"]:
+    st.success("✅ Hastalık ve Risk Analizi Tamamlandı!")
+    st.markdown(st.session_state["teshis_raporu"])
+
+    tarih = datetime.now().strftime("%d.%m.%Y %H:%M")
+    if st.session_state["uydu_analiz"] is not None:
+        u = st.session_state["uydu_analiz"]
+        rapor_uydu = (
+            f"Seçim Yöntemi: {st.session_state['secim_tipi']}\n"
+            f"Parsel Alanı: {u['alan_donum']} Dönüm ({u['alan_m2']} m2)\n"
+            f"NDVI Skoru: {u['katmanlar']['NDVI (Bitki Canlılığı İndeksi)']['skor']}/100\n"
+            f"NDRE Skoru: {u['katmanlar']['NDRE (Kırmızı Kenar Erken Stres İndeksi)']['skor']}/100\n"
+            f"CIrededge Skoru: {u['katmanlar']['CIrededge (Klorofil & Besin İndeksi)']['skor']}/100\n"
+            f"NDWI Su Skoru: {u['katmanlar']['NDWI (Bitki Su ve Nem İndeksi)']['skor']}/100"
+        )
+    else:
+        rapor_uydu = "Parsel uydu analizi yapılmadı."
+
+    tam_rapor = (
+        f"ZEYTİN AI PARSEL BAZLI UYDU VE HASTALIK ANALİZ RAPORU\n"
+        f"Tarih: {tarih}\n"
+        f"Geliştirici: Ali İhsan Paker\n"
+        f"--------------------------------------------------\n"
+        f"1. PARSEL VE UYDU SPEKTRAL KARNESİ:\n{rapor_uydu}\n\n"
+        f"2. YAPAY ZEKA HASTALIK TEŞHİSİ VE RİSK RAPORU:\n{st.session_state['teshis_raporu']}\n"
+    )
+
+    st.download_button(
+        label="📄 Zirai Analiz Raporunu İndir (.txt)",
+        data=tam_rapor,
+        file_name=f"ZeytinAI_Rapor_{datetime.now().strftime('%Y%m%d_%H%M')}.txt",
+        mime="text/plain"
+    )
