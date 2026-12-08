@@ -203,7 +203,7 @@ def sentinel2_gecisleri_getir(lat, lon, baslangic_tarih, bitis_tarih, maks_bulut
         "query": {
             "eo:cloud_cover": {"lt": maks_bulut}
         },
-        "limit": 100
+        "limit": 200
     }
 
     try:
@@ -224,6 +224,8 @@ def sentinel2_gecisleri_getir(lat, lon, baslangic_tarih, bitis_tarih, maks_bulut
                     continue
                 gorulen_gunler.add(gun)
 
+                b02_url = assets.get("blue", {}).get("href", "")
+                b03_url = assets.get("green", {}).get("href", "")
                 b04_url = assets.get("red", {}).get("href", "")
                 b05_url = assets.get("rededge1", {}).get("href", "")
                 b08_url = assets.get("nir", {}).get("href", "")
@@ -241,6 +243,8 @@ def sentinel2_gecisleri_getir(lat, lon, baslangic_tarih, bitis_tarih, maks_bulut
                     "saat_utc": dt_str[11:16],
                     "uydu": uydu,
                     "bulut_orani": bulut,
+                    "b02_url": b02_url,
+                    "b03_url": b03_url,
                     "b04_url": b04_url,
                     "b05_url": b05_url,
                     "b08_url": b08_url,
@@ -255,10 +259,6 @@ def sentinel2_gecisleri_getir(lat, lon, baslangic_tarih, bitis_tarih, maks_bulut
     return []
 
 def cog_bant_penceresi_oku(cog_url, minx, miny, maxx, maxy, hedef_boyut=(32, 32)):
-    """
-    AWS S3 üzerindeki Cloud-Optimized GeoTIFF (COG) dosyasından tüm sahneyi indirmeden
-    sadece parsel sınırlarına (bbox) karşılık gelen pikselleri HTTP Range Request ile çeker.
-    """
     if not (RASTERIO_AKTIF and cog_url):
         return None
     try:
@@ -287,27 +287,26 @@ def cog_bant_penceresi_oku(cog_url, minx, miny, maxx, maxy, hedef_boyut=(32, 32)
                     resampling=rasterio.enums.Resampling.bilinear
                 ).astype(np.float32)
 
-                # Sentinel-2 L2A yansıtma (reflectance) ölçeği (0-10000 -> 0.0-1.0)
                 return veri / 10000.0
     except Exception:
         return None
 
 @st.cache_data(ttl=3600)
-def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16)):
-    """
-    Tek bir Sentinel-2 geçişi için B04 (Red), B05 (RedEdge1), B08 (NIR) ve B11 (SWIR16)
-    bantlarını paralel okuyarak 6 gerçek uzaktan algılama indeks matrisini ve ortalamalarını üretir.
-    """
-    with ThreadPoolExecutor(max_workers=4) as ex:
+def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16), true_color_al=False):
+    with ThreadPoolExecutor(max_workers=6) as ex:
         f_b04 = ex.submit(cog_bant_penceresi_oku, gecis["b04_url"], minx, miny, maxx, maxy, boyut)
         f_b05 = ex.submit(cog_bant_penceresi_oku, gecis["b05_url"], minx, miny, maxx, maxy, boyut)
         f_b08 = ex.submit(cog_bant_penceresi_oku, gecis["b08_url"], minx, miny, maxx, maxy, boyut)
         f_b11 = ex.submit(cog_bant_penceresi_oku, gecis["b11_url"], minx, miny, maxx, maxy, boyut)
+        f_b02 = ex.submit(cog_bant_penceresi_oku, gecis.get("b02_url", ""), minx, miny, maxx, maxy, boyut) if true_color_al else None
+        f_b03 = ex.submit(cog_bant_penceresi_oku, gecis.get("b03_url", ""), minx, miny, maxx, maxy, boyut) if true_color_al else None
 
         b04 = f_b04.result()
         b05 = f_b05.result()
         b08 = f_b08.result()
         b11 = f_b11.result()
+        b02 = f_b02.result() if f_b02 else None
+        b03 = f_b03.result() if f_b03 else None
 
     if b04 is None or b08 is None:
         return None
@@ -324,6 +323,15 @@ def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16))
     ndre = np.clip((b08 - b05) / (b08 + b05 + eps), -1.0, 1.0)
     cired = np.clip((b08 / (b05 + eps)) - 1.0, -1.0, 6.0)
     savi = np.clip(((b08 - b04) / (b08 + b04 + 0.5)) * 1.5, -1.0, 1.5)
+    # NDBI (Normalized Difference Built-up Index): Yapılaşma ve beton/çatı tespiti
+    ndbi = np.clip((b11 - b08) / (b11 + b08 + eps), -1.0, 1.0)
+
+    true_color_arr = None
+    if true_color_al and b02 is not None and b03 is not None:
+        # Sentinel-2 True Color (B04, B03, B02) parlaklık kalibrasyonu
+        rgb = np.stack([b04, b03, b02], axis=-1)
+        rgb = np.clip(rgb * 3.2, 0.0, 1.0) * 255.0
+        true_color_arr = rgb.astype(np.uint8)
 
     return {
         "matrisler": {
@@ -332,8 +340,10 @@ def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16))
             "msi": msi,
             "cired": cired,
             "ndre": ndre,
-            "savi": savi
+            "savi": savi,
+            "ndbi": ndbi
         },
+        "true_color_arr": true_color_arr,
         "ortalamalar": {
             "NDVI (Bitki Canlılığı)": round(float(np.nanmean(ndvi)), 3),
             "NDWI (Su ve Nem İndeksi)": round(float(np.nanmean(ndwi)), 3),
@@ -341,7 +351,9 @@ def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16))
             "CIrededge (Klorofil & Besin)": round(float(np.nanmean(cired)), 3),
             "NDRE (Kırmızı Kenar Erken Stres)": round(float(np.nanmean(ndre)), 3),
             "SAVI (Topraktan Arındırılmış Örtü)": round(float(np.nanmean(savi)), 3)
-        }
+        },
+        "ndbi_ort": float(np.nanmean(ndbi)),
+        "ndvi_ort": float(np.nanmean(ndvi))
     }
 
 # ==========================================
@@ -352,7 +364,7 @@ def il_ilce_koordinat_bul(il, ilce):
     try:
         sorgu = f"{il}, Türkiye" if ilce == "Merkez" else f"{ilce}, {il}, Türkiye"
         url = f"https://nominatim.openstreetmap.org/search?format=json&q={sorgu}&limit=1"
-        headers = {"User-Agent": "ZeytinAI-Multispektral/5.0"}
+        headers = {"User-Agent": "ZeytinAI-Multispektral/6.0"}
         res = requests.get(url, headers=headers, timeout=5).json()
         if res:
             return float(res[0]["lat"]), float(res[0]["lon"])
@@ -407,9 +419,9 @@ def parsel_arazi_dogrula(poligon):
             (m_lat, (m_lon + minx) / 2),
         ]
 
-        headers = {"User-Agent": "ZeytinAI-Multispektral/5.0"}
+        headers = {"User-Agent": "ZeytinAI-Multispektral/6.0"}
         yasakli_kat = ["building", "shop", "amenity", "office", "industrial"]
-        yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "parking"]
+        yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "parking", "residential"]
 
         for k_lat, k_lon in kontrol_noktalari:
             geo_url = (
@@ -443,13 +455,20 @@ def parsel_uydu_analizi(poligon, urun_adi):
     en_yakin_gecis = None
 
     for gecis in son_gecisler[:3]:
-        res = sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(48, 48))
+        res = sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(48, 48), true_color_al=True)
         if res is not None:
             gercek_uydu_verisi = res
             en_yakin_gecis = gecis
             break
 
-    # 2. Altlık Yüksek Çözünürlüklü Parsel Görseli (Görsel Netlik + Parsel Maskesi İçin)
+    # Sentinel-2 NDBI (Yapılaşma İndeksi) ile OSM'de görünmeyen yeni binaları/çatıları yakala
+    if gercek_uydu_verisi is not None:
+        if gercek_uydu_verisi["ndbi_ort"] > 0.08 and gercek_uydu_verisi["ndvi_ort"] < 0.22:
+            return {
+                "hata": "Geçersiz Parsel (Sentinel-2 NDBI Yapı Tespiti): Seçilen parselde yoğun çatı/beton yansıması tespit edildi. Lütfen tarım arazisi seçin."
+            }
+
+    # 2. Yüksek Çözünürlüklü Sınır Referans Altlığı + Parsel Maskesi
     zoom = 17
     gx1, gy1 = latlon_to_global_pixel(maxy, minx, zoom)
     gx2, gy2 = latlon_to_global_pixel(miny, maxx, zoom)
@@ -497,7 +516,8 @@ def parsel_uydu_analizi(poligon, urun_adi):
     maskeli_ham_arr[~kirpilmis_maske] = maskeli_ham_arr[~kirpilmis_maske] * 0.25
     maskeli_ham_img = Image.fromarray(maskeli_ham_arr.astype(np.uint8))
 
-    # 3. Gerçek Sentinel-2 Bantları Varsa Onları 360x360 Parsel Matrisine Eşle; Yoksa Yedek RGB Hesabı Kullan
+    # 3. Gerçek Sentinel-2 Bantları Varsa Onları 360x360 Parsel Matrisine Eşle
+    sentinel_tc_img = None
     if gercek_uydu_verisi is not None:
         m = gercek_uydu_verisi["matrisler"]
         ort = gercek_uydu_verisi["ortalamalar"]
@@ -506,6 +526,12 @@ def parsel_uydu_analizi(poligon, urun_adi):
             f"{en_yakin_gecis['uydu']} L2A Gerçek Multispektral Bantlar (Bulut: %{en_yakin_gecis['bulut_orani']})"
         )
         veri_tipi_etiketi = "GERÇEK SENTINEL-2 L2A BANT VERİSİ (B04, B05, B08, B11)"
+
+        if gercek_uydu_verisi["true_color_arr"] is not None:
+            tc_raw = Image.fromarray(gercek_uydu_verisi["true_color_arr"]).resize((360, 360), Image.Resampling.BILINEAR)
+            tc_arr = np.array(tc_raw, dtype=np.float32)
+            tc_arr[~kirpilmis_maske] = tc_arr[~kirpilmis_maske] * 0.25
+            sentinel_tc_img = Image.fromarray(tc_arr.astype(np.uint8))
 
         def boyutlandir(mat):
             im = Image.fromarray(mat.astype(np.float32), mode="F").resize((360, 360), Image.Resampling.BILINEAR)
@@ -518,7 +544,6 @@ def parsel_uydu_analizi(poligon, urun_adi):
         ndre = boyutlandir(m["ndre"])
         savi = boyutlandir(m["savi"])
 
-        # MSI kuraklıkta yüksek değer kötü olduğu için ters eşikleme yapıyoruz
         indeks_sozlugu = {
             "NDVI (Bitki Canlılığı - B08/B04)": (ndvi, kalibre["ndvi"][0], kalibre["ndvi"][1], False, ort["NDVI (Bitki Canlılığı)"]),
             "NDWI (Bitki Su ve Nem - B08/B11)": (ndwi, kalibre["ndwi"][0], kalibre["ndwi"][1], False, ort["NDWI (Su ve Nem İndeksi)"]),
@@ -560,7 +585,6 @@ def parsel_uydu_analizi(poligon, urun_adi):
             orta = (matris >= esik_kotu) & (matris <= esik_iyi) & kirpilmis_maske
             stresli = (matris < esik_kotu) & kirpilmis_maske
         else:
-            # Kuraklık MSI: Küçük değer sağlıklı (nemli), büyük değer kurak (stresli)
             saglikli = (matris < esik_iyi) & kirpilmis_maske
             orta = (matris >= esik_iyi) & (matris <= esik_kotu) & kirpilmis_maske
             stresli = (matris > esik_kotu) & kirpilmis_maske
@@ -588,7 +612,9 @@ def parsel_uydu_analizi(poligon, urun_adi):
         }
 
     return {
+        "hata": None,
         "ham_maskeli_img": maskeli_ham_img,
+        "sentinel_tc_img": sentinel_tc_img,
         "katmanlar": katman_sonuclari,
         "urun_adi": urun_adi,
         "uydu_tarih_bilgisi": uydu_tarih_bilgisi,
@@ -641,7 +667,7 @@ with st.sidebar:
     st.caption(f"🌱 {URUN_KALIBRASYON[secilen_urun]['aciklama']}")
 
     st.markdown("---")
-    st.info("🛰️ **Sensör:** Sentinel-2 L2A (B04 Red, B05 RedEdge1, B08 NIR, B11 SWIR16)")
+    st.info("🛰️ **Sensör:** Sentinel-2 L2A (B02, B03, B04 Red, B05 RedEdge1, B08 NIR, B11 SWIR16)")
     st.caption("Geliştirici: Ali İhsan Paker")
 
 # ==========================================
@@ -764,7 +790,7 @@ if "Menü 1" in menu_secimi:
                 st.rerun()
 
         if analiz_baslat:
-            with st.spinner("Sentinel-2 L2A uydusundan B04, B05, B08 ve B11 bantları okunuyor..."):
+            with st.spinner("Sentinel-2 L2A uydusundan B02, B03, B04, B05, B08 ve B11 bantları okunuyor..."):
                 gecerli, mesaj, rakim = parsel_arazi_dogrula(poligon)
                 if not gecerli:
                     st.session_state["arazi_hatasi"] = mesaj
@@ -772,12 +798,17 @@ if "Menü 1" in menu_secimi:
                     st.rerun()
                 else:
                     sonuc = parsel_uydu_analizi(poligon, secilen_urun)
-                    sonuc["mesaj"] = mesaj
-                    sonuc["alan_donum"] = alan_donum
-                    sonuc["alan_m2"] = alan_m2
-                    st.session_state["arazi_hatasi"] = None
-                    st.session_state["uydu_analiz"] = sonuc
-                    st.rerun()
+                    if sonuc.get("hata"):
+                        st.session_state["arazi_hatasi"] = sonuc["hata"]
+                        st.session_state["uydu_analiz"] = None
+                        st.rerun()
+                    else:
+                        sonuc["mesaj"] = mesaj
+                        sonuc["alan_donum"] = alan_donum
+                        sonuc["alan_m2"] = alan_m2
+                        st.session_state["arazi_hatasi"] = None
+                        st.session_state["uydu_analiz"] = sonuc
+                        st.rerun()
 
     if st.session_state["arazi_hatasi"]:
         st.error(st.session_state["arazi_hatasi"])
@@ -806,20 +837,33 @@ if "Menü 1" in menu_secimi:
         m4.metric("Orta Stresli (Sarı)", f"%{katman['orta_oran']}")
         m5.metric("Yüksek Stres (Kırmızı)", f"%{katman['stresli_oran']}")
 
-        g1, g2, g3 = st.columns([1, 1, 1.2])
+        g1, g2, g3, g4 = st.columns([1, 1, 1, 1.2])
         with g1:
             st.image(
                 veri["ham_maskeli_img"],
-                caption="Maskelenmiş Ham Parsel Görüntüsü",
+                caption="Yüksek Çözünürlüklü Sınır Referansı (Altlık)",
                 use_container_width=True
             )
         with g2:
+            if veri["sentinel_tc_img"] is not None:
+                st.image(
+                    veri["sentinel_tc_img"],
+                    caption="En Son Tarihli Sentinel-2 True Color (B04-B03-B02)",
+                    use_container_width=True
+                )
+            else:
+                st.image(
+                    veri["ham_maskeli_img"],
+                    caption="Maskelenmiş Parsel Görünümü",
+                    use_container_width=True
+                )
+        with g3:
             st.image(
                 katman["harita_img"],
-                caption=f"{secili_indeks} Sağlık Grafiği",
+                caption=f"{secili_indeks} Sağlık Haritası",
                 use_container_width=True
             )
-        with g3:
+        with g4:
             st.markdown("### Spektral Katman & Sensör Bilgisi")
             st.markdown(
                 f"- **Veri Kaynağı:** `{veri['veri_tipi_etiketi']}`\n"
@@ -880,10 +924,10 @@ else:
         with c_filtre1:
             maks_bulut = st.slider("Maksimum Bulutluluk Filtresi (%):", min_value=5, max_value=50, value=20)
         with c_filtre2:
-            maks_sahne = st.slider("Maksimum İncelenecek Uydu Geçişi Sayısı:", min_value=6, max_value=24, value=14)
+            maks_sahne = st.slider("Zaman Aralığından Örneklenecek Uydu Geçişi Sayısı:", min_value=6, max_value=30, value=16)
 
         if st.button("📊 Gerçek Sentinel-2 Bantlarından Tüm İndis Grafiklerini Çıkar", type="primary"):
-            with st.spinner("AWS Sentinel-2 L2A arşivinden her tarih için gerçek B04, B05, B08, B11 bant pikselleri okunuyor..."):
+            with st.spinner("AWS Sentinel-2 L2A arşivinden tüm tarih aralığına yayılmış gerçek B04, B05, B08, B11 bantları okunuyor..."):
                 gecisler = sentinel2_gecisleri_getir(
                     m_lat, m_lon,
                     bas_tarih.strftime("%Y-%m-%d"),
@@ -894,13 +938,19 @@ else:
                 if not gecisler:
                     st.error("Seçilen tarih aralığında bulut filtresine uygun Sentinel-2 geçişi bulunamadı. Bulut oranını artırıp tekrar deneyin.")
                 else:
-                    # Tarih aralığına dengeli yayılmış en temiz sahneleri seç
-                    secili_gecisler = gecisler[:maks_sahne]
+                    # Kronolojik sırala ve tüm zaman aralığını kapsayacak şekilde eşit aralıklı (linspace) örnekle
+                    kronolojik_gecisler = sorted(gecisler, key=lambda x: x["tarih_iso"])
+                    if len(kronolojik_gecisler) > maks_sahne:
+                        indeksler = np.linspace(0, len(kronolojik_gecisler) - 1, maks_sahne, dtype=int)
+                        secili_gecisler = [kronolojik_gecisler[i] for i in indeksler]
+                    else:
+                        secili_gecisler = kronolojik_gecisler
+
                     kayitlar = []
                     ilerleme = st.progress(0)
 
-                    for idx, g in enumerate(sorted(secili_gecisler, key=lambda x: x["tarih_iso"])):
-                        res = sahne_gercek_indisler_hesapla(g, minx, miny, maxx, maxy, boyut=(12, 12))
+                    for idx, g in enumerate(secili_gecisler):
+                        res = sahne_gercek_indisler_hesapla(g, minx, miny, maxx, maxy, boyut=(12, 12), true_color_al=False)
                         if res is not None:
                             ort = res["ortalamalar"]
                             kayitlar.append({
@@ -919,8 +969,9 @@ else:
                     else:
                         df_zaman = pd.DataFrame(kayitlar)
                         st.success(
-                            f"✅ **{bas_tarih.strftime('%d.%m.%Y')} - {bit_tarih.strftime('%d.%m.%Y')}** aralığında "
-                            f"**{len(df_zaman)} adet** gerçek Sentinel-2 L2A uydu sahnesinin B04/B05/B08/B11 bantları okunarak 6 spektral indis ayrı ayrı hesaplandı."
+                            f"✅ **{bas_tarih.strftime('%d.%m.%Y')} - {bit_tarih.strftime('%d.%m.%Y')}** aralığındaki "
+                            f"toplam {len(kronolojik_gecisler)} bulutsuz geçiş içinden tüm döneme eşit dağıtılmış **{len(df_zaman)} adet** "
+                            f"gerçek Sentinel-2 L2A sahnesinin B04/B05/B08/B11 bantları okunarak 6 spektral indis ayrı ayrı hesaplandı."
                         )
 
                         indis_grafik_listesi = [
