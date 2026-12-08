@@ -4,5 +4,7 @@ streamlit-folium
 shapely
 Pillow
 numpy
+pandas
+plotly
 requests
 streamlit-js-eval
