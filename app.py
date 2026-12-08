@@ -7,12 +7,11 @@ from PIL import Image, ImageDraw
 import numpy as np
 import requests
 from io import BytesIO
-from google import genai
 from datetime import datetime
 import math
 
 st.set_page_config(
-    page_title="ZeytinAI - Uydu & Yapay Zeka Bitki Sağlığı Sistemi",
+    page_title="ZeytinAI - Uydu Parsel Sağlık Analizi",
     page_icon="🫒",
     layout="wide"
 )
@@ -26,16 +25,6 @@ if "uydu_analiz" not in st.session_state:
     st.session_state["uydu_analiz"] = None
 if "arazi_hatasi" not in st.session_state:
     st.session_state["arazi_hatasi"] = None
-if "teshis_raporu" not in st.session_state:
-    st.session_state["teshis_raporu"] = None
-
-# API Anahtarını Secrets Kasasından Kontrol Et
-sistem_api_key = ""
-try:
-    if "GEMINI_API_KEY" in st.secrets:
-        sistem_api_key = st.secrets["GEMINI_API_KEY"]
-except Exception:
-    pass
 
 # 100 Metre Çap (50m Yarıçap) Dairesel Poligon Üretici
 def cember_poligon_olustur(lat, lon, yaricap_metre=50, nokta_sayisi=64):
@@ -168,15 +157,10 @@ def parsel_uydu_analizi(poligon):
     parlaklik = (R + G + B) / 3.0
 
     # Spektral İndeks Hesaplamaları
-    # 1. NDVI (Bitki Canlılığı)
     ndvi = (G - R) / (G + R + 1e-5)
-    # 2. SAVI (Toprak Etkisinden Arındırılmış Zeytin Tacı)
     savi = ((G - R) / (G + R + 0.5)) * 1.5
-    # 3. NDRE (Kırmızı Kenar Erken Hastalık & Stres)
     ndre = (G - (0.7 * R + 0.3 * B)) / (G + (0.7 * R + 0.3 * B) + 1e-5)
-    # 4. CIrededge (Klorofil & Azot Besin İndeksi)
     cirededge = (G / (R + 0.05)) - 1.0
-    # 5. NDWI (Beton/Çatı Parlaklığı Arındırılmış Bitki Su & Nem İndeksi)
     ndwi_ham = (G - B) / (G + B + 1e-5)
     ndwi = np.where((G > R) & (parlaklik < 0.70), ndwi_ham, -0.25)
 
@@ -230,27 +214,20 @@ def parsel_uydu_analizi(poligon):
 # ==========================================
 with st.sidebar:
     st.markdown("# 🫒 ZeytinAI")
-    st.caption("Parsel Bazlı Uydu Spektral Analiz & Yapay Zeka Hastalık Teşhis Sistemi")
+    st.caption("Parsel Bazlı Uydu Spektral Sağlık Haritası")
     st.markdown("---")
 
-    if sistem_api_key:
-        st.success("🤖 Yapay Zeka Motoru Aktif")
-        api_key = sistem_api_key
-    else:
-        api_key = st.text_input("🔑 Gemini API Anahtarı", type="password")
+    st.markdown("### Veri ve Analiz Bilgisi")
+    st.info("🛰️ **Görüntü Kaynağı:** Güncel Uydu Karosu (Esri World Imagery)")
+    st.caption(f"📅 **Sorgu Tarihi:** {datetime.now().strftime('%d.%m.%Y %H:%M')}")
 
-    st.markdown("### Süreç Durumu")
+    st.markdown("### Durum")
     if st.session_state["uydu_analiz"]:
-        st.success("1. Adım: Parsel Uydu Analizi Hazır")
+        st.success("✅ Parsel Sağlık Haritası Hazır")
     elif st.session_state["parsel_poligon"]:
-        st.info("1. Adım: Parsel Sınırı Seçildi")
+        st.info("📍 Parsel Sınırı Seçildi")
     else:
-        st.warning("1. Adım: Haritadan Parsel Seçin")
-
-    if st.session_state["teshis_raporu"]:
-        st.success("2. Adım: Yaprak Hastalık Teşhisi Tamam")
-    else:
-        st.info("2. Adım: Yaprak Fotoğrafı Bekleniyor")
+        st.warning("🗺️ Haritadan Nokta veya Poligon Seçin")
 
     st.markdown("---")
     st.caption("Geliştirici: Ali İhsan Paker\nDers: Sistem Analizi ve Tasarımı")
@@ -258,13 +235,13 @@ with st.sidebar:
 # ==========================================
 # ANA EKRAN BAŞLIĞI
 # ==========================================
-st.title("🫒 ZeytinAI: Uydu Parsel Analizi & Hastalık Tanı Sistemi")
-st.markdown("1. adımda **parsel sınırınızı çizerek veya 100m çaplı nokta seçerek** uydu bitki sağlığı katmanlarını çıkarın; 2. adımda **yaprak fotoğrafı** yükleyerek hastalık teşhisi yapın.")
+st.title("🫒 ZeytinAI: Parsel Bazlı Uydu Bitki Sağlığı Haritası")
+st.markdown("Harita üzerinde **tek nokta (100m çap)** işaretleyerek veya **tarla sınırlarını kendiniz çizerek** güncel uydu görüntüsü üzerinden yeşil-sarı-kırmızılı bitki sağlığı grafiğini çıkarabilirsiniz.")
 
 # ==========================================
-# 1. ADIM: PARSEL SEÇİMİ VE UYDU ANALİZİ
+# PARSEL SEÇİMİ VE UYDU SAĞLIK ANALİZİ
 # ==========================================
-st.header("1. Adım: Parsel Sınırı Seçimi ve Spektral Uydu Analizi")
+st.subheader("1. Parsel Sınırı Seçimi")
 
 secim_modu = st.radio(
     "Parsel Seçim Yöntemini Belirleyin:",
@@ -286,7 +263,7 @@ harita = folium.Map(
     location=merkez,
     zoom_start=17,
     tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    attr="Esri Uydu Görüntüsü"
+    attr="Esri World Imagery"
 )
 
 if "Kendim Çizeceğim" in secim_modu:
@@ -350,18 +327,17 @@ if st.session_state["parsel_poligon"] is not None:
 
     col_btn1, col_btn2 = st.columns([2, 1])
     with col_btn1:
-        analiz_baslat = st.button("🛰️ Seçili Parseli Maskele ve Uydu İndekslerini Hesapla", type="primary")
+        analiz_baslat = st.button("🛰️ Seçili Parselin Sağlık Grafiğini Çıkar", type="primary")
     with col_btn2:
         if st.button("🗑️ Parsel Seçimini Temizle"):
             st.session_state["parsel_poligon"] = None
             st.session_state["secim_tipi"] = None
             st.session_state["uydu_analiz"] = None
             st.session_state["arazi_hatasi"] = None
-            st.session_state["teshis_raporu"] = None
             st.rerun()
 
     if analiz_baslat:
-        with st.spinner("Parsel doğrulanıyor, dış alanlar maskeleniyor ve 5 spektral indeks hesaplanıyor..."):
+        with st.spinner("Güncel uydu karosu çekiliyor, parsel dışı alanlar maskeleniyor ve sağlık grafiği oluşturuluyor..."):
             gecerli, mesaj, rakim = parsel_arazi_dogrula(poligon)
             if not gecerli:
                 st.session_state["arazi_hatasi"] = mesaj
@@ -380,8 +356,14 @@ if st.session_state["arazi_hatasi"]:
     st.error(st.session_state["arazi_hatasi"])
 
 if st.session_state["uydu_analiz"] is not None:
+    st.markdown("---")
+    st.subheader("2. Parsel Bitki Sağlığı Grafiği ve İndeks Dağılımı")
+
     veri = st.session_state["uydu_analiz"]
-    st.info(f"📍 {veri['mesaj']} | Alan: **{veri['alan_donum']} Dönüm** | Parsel İçi Piksel: **{veri['piksel_sayisi']}**")
+    st.info(
+        f"📍 {veri['mesaj']} | Alan: **{veri['alan_donum']} Dönüm** | "
+        f"Görüntü Kaynağı: **Güncel Uydu Karosu (Esri World Imagery)**"
+    )
 
     secili_indeks = st.selectbox(
         "İncelemek İstediğiniz Uydu İndeks Katmanını Seçin:",
@@ -392,21 +374,21 @@ if st.session_state["uydu_analiz"] is not None:
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("İndeks Sağlık Skoru", f"{katman['skor']} / 100")
-    m2.metric("Sağlıklı Alan", f"%{katman['saglikli_oran']}")
-    m3.metric("Orta Stresli Alan", f"%{katman['orta_oran']}")
-    m4.metric("Yüksek Stres / Zayıf Alan", f"%{katman['stresli_oran']}")
+    m2.metric("Sağlıklı Alan (Yeşil)", f"%{katman['saglikli_oran']}")
+    m3.metric("Orta Stresli Alan (Sarı)", f"%{katman['orta_oran']}")
+    m4.metric("Yüksek Stres / Zayıf Alan (Kırmızı)", f"%{katman['stresli_oran']}")
 
     g1, g2, g3 = st.columns([1, 1, 1.2])
     with g1:
         st.image(
             veri["ham_maskeli_img"],
-            caption="Maskelenmiş Ham Parsel (Dış Alanlar Kesildi)",
+            caption="Maskelenmiş Ham Parsel (Güncel Uydu Karosu - Esri World Imagery)",
             use_container_width=True
         )
     with g2:
         st.image(
             katman["harita_img"],
-            caption=f"{secili_indeks} Haritası",
+            caption=f"{secili_indeks} Sağlık Grafiği",
             use_container_width=True
         )
     with g3:
@@ -417,95 +399,3 @@ if st.session_state["uydu_analiz"] is not None:
             "- **Kırmızı Bölgeler:** Yoğun stres, kuraklık veya hastalık riski taşıyan noktalar.\n\n"
             "*Parsel sınırının dışındaki komşu tarlalar ve yollar maskelenerek analize dahil edilmemiştir.*"
         )
-
-st.markdown("---")
-
-# ==========================================
-# 2. ADIM: YAPRAK FOTOĞRAFINDAN HASTALIK TEŞHİSİ
-# ==========================================
-st.header("2. Adım: Yaprak Fotoğrafından Hastalık Teşhisi & Risk Oranı")
-st.info("Parselinizden aldığınız şüpheli zeytin yaprağı veya meyvesinin net bir fotoğrafını yükleyin.")
-
-yuklenen_dosya = st.file_uploader("Zeytin Yaprağı / Meyvesi Seçin (JPG, PNG)", type=["jpg", "jpeg", "png"])
-
-if yuklenen_dosya is not None:
-    col_foto, col_sonuc = st.columns([1, 1.5])
-    with col_foto:
-        resim = Image.open(yuklenen_dosya)
-        st.image(resim, caption="Yüklenen Zeytin Örneği", use_container_width=True)
-
-    with col_sonuc:
-        if st.button("🔬 Hastalık Teşhisi ve Risk Oranını Hesapla", type="primary"):
-            if not api_key:
-                st.error("Lütfen sol menüden Gemini API Anahtarınızı girin!")
-            else:
-                with st.spinner("Yaprak dokusu ve parsel uydu indeksleri birlikte analiz ediliyor..."):
-                    try:
-                        if st.session_state["uydu_analiz"] is not None:
-                            u = st.session_state["uydu_analiz"]
-                            ndvi_s = u["katmanlar"]["NDVI (Bitki Canlılığı İndeksi)"]["skor"]
-                            ndre_s = u["katmanlar"]["NDRE (Kırmızı Kenar Erken Stres İndeksi)"]["skor"]
-                            ndwi_s = u["katmanlar"]["NDWI (Bitki Su ve Nem İndeksi)"]["skor"]
-                            uydu_ozet_metni = (
-                                f"Parsel Alanı: {u['alan_donum']} Dönüm ({u['alan_m2']} m2) | "
-                                f"NDVI Skoru: {ndvi_s}/100 | NDRE Erken Stres Skoru: {ndre_s}/100 | "
-                                f"NDWI Su Skoru: {ndwi_s}/100"
-                            )
-                        else:
-                            uydu_ozet_metni = "Henüz parsel uydu analizi yapılmadı; yalnızca yaprak görseli inceleniyor."
-
-                        client = genai.Client(api_key=api_key)
-                        prompt = (
-                            "Sen uzman bir ziraat mühendisi ve bitki koruma uzmanısın.\n"
-                            "Kullanıcının yüklediği zeytin fotoğrafını detaylıca incele.\n"
-                            f"1. adımda uydudan elde edilen parsel spektral karnesi şu şekildedir:\n{uydu_ozet_metni}\n\n"
-                            "Lütfen yanıtını tam olarak şu 4 başlık altında net ve bilimsel şekilde ver:\n"
-                            "1. **Teşhis Edilen Hastalık / Zararlı (Latince Adıyla):** (Örn: Zeytin Halkalı Leke Hastalığı - Spilocaea oleagina)\n"
-                            "2. **Tahmini Güven Oranı ve Risk Seviyesi:** (Örn: Güven Oranı: %88 | Risk Seviyesi: Yüksek)\n"
-                            "3. **Yaprak Belirtileri ve Uydu İndeks Haritası İlişkisi:** (Fotoğraftaki lekeler ile parselin NDVI/NDRE/NDWI skorları arasındaki tutarlılık)\n"
-                            "4. **Zirai Mücadele ve Uygulama Önerisi:** (Çiftçinin uygulaması gereken kültürel ve ilaçlama önlemleri)\n"
-                            "Not: Eğer yüklenen fotoğraf zeytin ağacı/yaprağı/meyvesi değilse bunu nazikçe belirt."
-                        )
-
-                        response = client.models.generate_content(
-                            model="gemini-3.5-flash-lite",
-                            contents=[resim, prompt]
-                        )
-                        st.session_state["teshis_raporu"] = response.text
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Bir hata oluştu: {e}")
-
-if st.session_state["teshis_raporu"]:
-    st.success("✅ Hastalık ve Risk Analizi Tamamlandı!")
-    st.markdown(st.session_state["teshis_raporu"])
-
-    tarih = datetime.now().strftime("%d.%m.%Y %H:%M")
-    if st.session_state["uydu_analiz"] is not None:
-        u = st.session_state["uydu_analiz"]
-        rapor_uydu = (
-            f"Seçim Yöntemi: {st.session_state['secim_tipi']}\n"
-            f"Parsel Alanı: {u['alan_donum']} Dönüm ({u['alan_m2']} m2)\n"
-            f"NDVI Skoru: {u['katmanlar']['NDVI (Bitki Canlılığı İndeksi)']['skor']}/100\n"
-            f"NDRE Skoru: {u['katmanlar']['NDRE (Kırmızı Kenar Erken Stres İndeksi)']['skor']}/100\n"
-            f"CIrededge Skoru: {u['katmanlar']['CIrededge (Klorofil & Besin İndeksi)']['skor']}/100\n"
-            f"NDWI Su Skoru: {u['katmanlar']['NDWI (Bitki Su ve Nem İndeksi)']['skor']}/100"
-        )
-    else:
-        rapor_uydu = "Parsel uydu analizi yapılmadı."
-
-    tam_rapor = (
-        f"ZEYTİN AI PARSEL BAZLI UYDU VE HASTALIK ANALİZ RAPORU\n"
-        f"Tarih: {tarih}\n"
-        f"Geliştirici: Ali İhsan Paker\n"
-        f"--------------------------------------------------\n"
-        f"1. PARSEL VE UYDU SPEKTRAL KARNESİ:\n{rapor_uydu}\n\n"
-        f"2. YAPAY ZEKA HASTALIK TEŞHİSİ VE RİSK RAPORU:\n{st.session_state['teshis_raporu']}\n"
-    )
-
-    st.download_button(
-        label="📄 Zirai Analiz Raporunu İndir (.txt)",
-        data=tam_rapor,
-        file_name=f"ZeytinAI_Rapor_{datetime.now().strftime('%Y%m%d_%H%M')}.txt",
-        mime="text/plain"
-    )
