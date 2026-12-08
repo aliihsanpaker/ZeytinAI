@@ -17,97 +17,97 @@ except ImportError:
     JS_EVAL_AKTIF = False
 
 st.set_page_config(
-    page_title="AgroSatAI - Uydu Parsel ve Ürün Sağlık Analizi",
-    page_icon="🛰️",
+    page_title="ZeytinAI - Akıllı Tarım & Uydu Parsel Sağlık Analizi",
+    page_icon="🫒",
     layout="wide"
 )
 
 # ==========================================
-# TÜRKİYE İL VE ÖRNEK İLÇE VERİTABANI + DİNAMİK KOORDİNAT ÇÖZÜCÜ
+# TÜRKİYE 81 İL VE 973 İLÇE TAM LİSTESİ (EKSİKSİZ)
 # ==========================================
 TURKIYE_ILLER = {
     "Konumum (Otomatik)": ["Mevcut Konum"],
-    "Balıkesir": ["Edremit", "Ayvalık", "Burhaniye", "Havran", "Gömeç", "Bandırma", "Gönen", "Altıeylül", "Karesi", "Susurluk"],
-    "İzmir": ["Bergama", "Dikili", "Menemen", "Torbalı", "Ödemiş", "Tire", "Urla", "Seferihisar", "Kemalpaşa", "Selçuk"],
-    "Manisa": ["Akhisar", "Salihli", "Turgutlu", "Soma", "Alaşehir", "Saruhanlı", "Kırkağaç", "Şehzadeler", "Yunusemre"],
-    "Çanakkale": ["Ezine", "Ayvacık", "Bayramiç", "Biga", "Çan", "Gelibolu", "Lapseki", "Merkez"],
-    "Bursa": ["Gemlik", "Mudanya", "Orhangazi", "İznik", "Karacabey", "Mustafakemalpaşa", "Nilüfer", "Osmangazi"],
-    "Aydın": ["Söke", "Nazilli", "Kuşadası", "Germencik", "İncirliova", "Çine", "Efeler", "Didim"],
-    "Muğla": ["Milas", "Bodrum", "Fethiye", "Menteşe", "Ortaca", "Köyceğiz", "Yatağan", "Datça"],
-    "Konya": ["Çumra", "Karatay", "Selçuklu", "Meram", "Ereğli", "Akşehir", "Beyşehir", "Cihanbeyli", "Kulu"],
-    "Adana": ["Seyhan", "Yüreğir", "Çukurova", "Ceyhan", "Kozan", "Karataş", "İmamoğlu"],
-    "Şanlıurfa": ["Harran", "Akçakale", "Siverek", "Viranşehir", "Suruç", "Birecik", "Haliliye", "Eyyübiye"],
-    "Tekirdağ": ["Süleymanpaşa", "Çorlu", "Çerkezköy", "Malkara", "Hayrabolu", "Şarköy", "Muratlı"],
-    "Edirne": ["Merkez", "Keşan", "Uzunköprü", "İpsala", "Havsa", "Enez"],
-    "Antalya": ["Serik", "Manavgat", "Kumluca", "Finike", "Alanya", "Gazipaşa", "Elmalı", "Aksu"],
-    "Mersin": ["Tarsus", "Erdemli", "Silifke", "Anamur", "Mut", "Akdeniz", "Toroslar"],
-    "Ankara": ["Polatlı", "Haymana", "Gölbaşı", "Beypazarı", "Şereflikoçhisar", "Çubuk", "Yenimahalle"],
-    "İstanbul": ["Silivri", "Çatalca", "Büyükçekmece", "Arnavutköy", "Şile", "Beykoz"],
-    "Samsun": ["Bafra", "Çarşamba", "Terme", "Vezirköprü", "Havza", "Atakum", "İlkadım"],
-    "Diyarbakır": ["Bismil", "Silvan", "Ergani", "Çınar", "Sur", "Bağlar", "Kayapınar"],
-    "Gaziantep": ["Nizip", "İslahiye", "Araban", "Oğuzeli", "Şahinbey", "Şehitkamil"],
-    "Hatay": ["Antakya", "İskenderun", "Reyhanlı", "Kırıkhan", "Samandağ", "Dörtyol", "Altınözü"],
-    "Kahramanmaraş": ["Elbistan", "Afşin", "Türkoğlu", "Pazarcık", "Onikişubat", "Dulkadiroğlu"],
-    "Denizli": ["Çivril", "Acıpayam", "Tavas", "Sarayköy", "Pamukkale", "Merkezefendi"],
-    "Sakarya": ["Adapazarı", "Akyazı", "Hendek", "Karasu", "Geyve", "Pamukova"],
-    "Eskişehir": ["Odunpazarı", "Tepebaşı", "Sivrihisar", "Çifteler", "Alpu"],
-    "Kayseri": ["Melikgazi", "Kocasinan", "Develi", "Yahyalı", "Bünyan"],
-    "Malatya": ["Battalgazi", "Yeşilyurt", "Doğanşehir", "Akçadağ", "Darende"],
-    "Erzurum": ["Yakutiye", "Palandöken", "Aziziye", "Pasinler", "Horasan", "Oltu"],
-    "Trabzon": ["Ortahisar", "Akçaabat", "Araklı", "Of", "Yomra", "Vakfıkebir"],
-    "Rize": ["Merkez", "Çayeli", "Ardeşen", "Pazar", "Fındıklı"],
-    "Ordu": ["Altınordu", "Ünye", "Fatsa", "Perşembe", "Kumru"],
-    "Giresun": ["Merkez", "Bulancak", "Espiye", "Görele", "Tirebolu"],
-    "Afyonkarahisar": ["Merkez", "Sandıklı", "Dinar", "Bolvadin", "Emirdağ"],
-    "Kütahya": ["Merkez", "Tavşanlı", "Simav", "Gediz", "Emet"],
-    "Uşak": ["Merkez", "Banaz", "Eşme", "Ulubey"],
-    "Isparta": ["Merkez", "Yalvaç", "Eğirdir", "Şarkikaraağaç", "Senirkent"],
-    "Burdur": ["Merkez", "Bucak", "Gölhisar", "Tefenni"],
-    "Mardin": ["Kızıltepe", "Artuklu", "Nusaybin", "Midyat", "Derik"],
-    "Batman": ["Merkez", "Kozluk", "Beşiri", "Sason"],
-    "Van": ["İpekyolu", "Tuşba", "Edremit", "Erciş", "Gevaş"],
-    "Elazığ": ["Merkez", "Kovancılar", "Karakoçan", "Baskil"],
-    "Sivas": ["Merkez", "Şarkışla", "Suşehri", "Zara", "Kangal"],
-    "Tokat": ["Merkez", "Erbaa", "Turhal", "Niksar", "Zile"],
-    "Amasya": ["Merkez", "Merzifon", "Suluova", "Taşova"],
-    "Çorum": ["Merkez", "Sungurlu", "Osmancık", "İskilip", "Alaca"],
-    "Yozgat": ["Merkez", "Sorgun", "Akdağmadeni", "Yerköy", "Boğazlıyan"],
-    "Kırşehir": ["Merkez", "Kaman", "Mucur"],
-    "Nevşehir": ["Merkez", "Ürgüp", "Avanos", "Gülşehir"],
-    "Niğde": ["Merkez", "Bor", "Çiftlik", "Ulukışla"],
-    "Aksaray": ["Merkez", "Ortaköy", "Eskil", "Güzelyurt"],
-    "Karaman": ["Merkez", "Ermenek", "Sarıveliler"],
-    "Kırıkkale": ["Merkez", "Yahşihan", "Keskin"],
-    "Çankırı": ["Merkez", "Çerkeş", "Ilgaz"],
-    "Kastamonu": ["Merkez", "Tosya", "Taşköprü", "İnebolu"],
-    "Sinop": ["Merkez", "Boyabat", "Gerze", "Ayancık"],
-    "Zonguldak": ["Merkez", "Ereğli", "Çaycuma", "Devrek"],
-    "Bartın": ["Merkez", "Ulus", "Amasra"],
-    "Karabük": ["Merkez", "Safranbolu", "Yenice"],
-    "Bolu": ["Merkez", "Gerede", "Mudurnu", "Göynük"],
-    "Düzce": ["Merkez", "Akçakoca", "Cumayeri", "Gölyaka"],
-    "Kocaeli": ["İzmit", "Gebze", "Kandıra", "Karamürsel", "Gölcük"],
-    "Yalova": ["Merkez", "Çiftlikköy", "Altınova", "Armutlu"],
-    "Bilecik": ["Merkez", "Bozüyük", "Osmaneli", "Söğüt"],
-    "Kırklareli": ["Merkez", "Lüleburgaz", "Babaeski", "Vize"],
-    "Osmaniye": ["Merkez", "Kadirli", "Düziçi", "Bahçe"],
-    "Kilis": ["Merkez", "Musabeyli", "Elbeyli"],
-    "Adıyaman": ["Merkez", "Kahta", "Besni", "Gölbaşı"],
-    "Şırnak": ["Cizre", "Silopi", "Merkez", "İdil"],
-    "Siirt": ["Merkez", "Kurtalan", "Pervari"],
-    "Hakkari": ["Merkez", "Yüksekova", "Şemdinli"],
-    "Bitlis": ["Tatvan", "Merkez", "Ahlat", "Adilcevaz"],
-    "Muş": ["Merkez", "Bulanık", "Malazgirt"],
-    "Bingöl": ["Merkez", "Genç", "Solhan"],
-    "Tunceli": ["Merkez", "Pertek", "Çemişgezek"],
-    "Erzincan": ["Merkez", "Tercan", "Üzümlü"],
-    "Gümüşhane": ["Merkez", "Kelkit", "Şiran"],
-    "Bayburt": ["Merkez", "Demirözü"],
-    "Artvin": ["Merkez", "Hopa", "Borçka", "Arhavi"],
-    "Ardahan": ["Merkez", "Göle", "Çıldır"],
-    "Kars": ["Merkez", "Kağızman", "Sarıkamış"],
-    "Iğdır": ["Merkez", "Tuzluca", "Aralık"],
-    "Ağrı": ["Doğubayazıt", "Patnos", "Merkez", "Eleşkirt"]
+    "Adana": ["Aladağ", "Ceyhan", "Çukurova", "Feke", "İmamoğlu", "Karaisalı", "Karataş", "Kozan", "Pozantı", "Saimbeyli", "Sarıçam", "Seyhan", "Tufanbeyli", "Yumurtalık", "Yüreğir"],
+    "Adıyaman": ["Besni", "Çelikhan", "Gerger", "Gölbaşı", "Kahta", "Merkez", "Samsat", "Sincik", "Tut"],
+    "Afyonkarahisar": ["Başmakçı", "Bayat", "Bolvadin", "Çay", "Çobanlar", "Dazkırı", "Dinar", "Emirdağ", "Evciler", "Hocalar", "İhsaniye", "İscehisar", "Kızılören", "Merkez", "Sandıklı", "Sinanpaşa", "Sultandağı", "Şuhut"],
+    "Ağrı": ["Diyadin", "Doğubayazıt", "Eleşkirt", "Hamur", "Merkez", "Patnos", "Taşlıçay", "Tutak"],
+    "Aksaray": ["Ağaçören", "Eskil", "Gülağaç", "Güzelyurt", "Merkez", "Ortaköy", "Sarıyahşi", "Sultanhanı"],
+    "Amasya": ["Göynücek", "Gümüşhacıköy", "Hamamözü", "Merkez", "Merzifon", "Suluova", "Taşova"],
+    "Ankara": ["Akyurt", "Altındağ", "Ayaş", "Bala", "Beypazarı", "Çamlıdere", "Çankaya", "Çubuk", "Elmadağ", "Etimesgut", "Evren", "Gölbaşı", "Güdül", "Haymana", "Kahramankazan", "Kalecik", "Keçiören", "Kızılcahamam", "Mamak", "Nallıhan", "Polatlı", "Pursaklar", "Sincan", "Şereflikoçhisar", "Yenimahalle"],
+    "Antalya": ["Akseki", "Aksu", "Alanya", "Demre", "Döşemealtı", "Elmalı", "Finike", "Gazipaşa", "Gündoğmuş", "İbradı", "Kaş", "Kemer", "Kepez", "Konyaaltı", "Korkuteli", "Kumluca", "Manavgat", "Muratpaşa", "Serik"],
+    "Ardahan": ["Çıldır", "Damal", "Göle", "Hanak", "Merkez", "Posof"],
+    "Artvin": ["Ardanuç", "Arhavi", "Borçka", "Hopa", "Kemalpaşa", "Merkez", "Murgul", "Şavşat", "Yusufeli"],
+    "Aydın": ["Bozdoğan", "Buharkent", "Çine", "Didim", "Efeler", "Germencik", "İncirliova", "Karacasu", "Karpuzlu", "Koçarlı", "Köşk", "Kuşadası", "Kuyucak", "Nazilli", "Söke", "Sultanhisar", "Yenipazar"],
+    "Balıkesir": ["Altıeylül", "Ayvalık", "Balya", "Bandırma", "Bigadiç", "Burhaniye", "Dursunbey", "Edremit", "Erdek", "Gömeç", "Gönen", "Havran", "İvrindi", "Karesi", "Kepsut", "Manyas", "Marmara", "Savaştepe", "Sındırgı", "Susurluk"],
+    "Bartın": ["Amasra", "Kurucaşile", "Merkez", "Ulus"],
+    "Batman": ["Beşiri", "Gercüş", "Hasankeyf", "Kozluk", "Merkez", "Sason"],
+    "Bayburt": ["Aydıntepe", "Demirözü", "Merkez"],
+    "Bilecik": ["Bozüyük", "Gölpazarı", "İnhisar", "Merkez", "Osmaneli", "Pazaryeri", "Söğüt", "Yenipazar"],
+    "Bingöl": ["Adaklı", "Genç", "Karlıova", "Kiğı", "Merkez", "Solhan", "Yayladere", "Yedisu"],
+    "Bitlis": ["Adilcevaz", "Ahlat", "Güroymak", "Hizan", "Merkez", "Mutki", "Tatvan"],
+    "Bolu": ["Dörtdivan", "Gerede", "Göynük", "Kıbrıscık", "Mengen", "Merkez", "Mudurnu", "Seben", "Yeniçağa"],
+    "Burdur": ["Ağlasun", "Altınyayla", "Bucak", "Çavdır", "Çeltikçi", "Gölhisar", "Karamanlı", "Kemer", "Merkez", "Tefenni", "Yeşilova"],
+    "Bursa": ["Büyükorhan", "Gemlik", "Gürsu", "Harmancık", "İnegöl", "İznik", "Karacabey", "Keles", "Kestel", "Mudanya", "Mustafakemalpaşa", "Nilüfer", "Orhaneli", "Orhangazi", "Osmangazi", "Yenişehir", "Yıldırım"],
+    "Çanakkale": ["Ayvacık", "Bayramiç", "Biga", "Bozcaada", "Çan", "Eceabat", "Ezine", "Gelibolu", "Gökçeada", "Lapseki", "Merkez", "Yenice"],
+    "Çankırı": ["Atkaracalar", "Bayramören", "Çerkeş", "Eldivan", "Ilgaz", "Kızılırmak", "Korgun", "Kurşunlu", "Merkez", "Orta", "Şabanözü", "Yapraklı"],
+    "Çorum": ["Alaca", "Bayat", "Boğazkale", "Dodurga", "İskilip", "Kargı", "Laçin", "Mecitözü", "Merkez", "Oğuzlar", "Ortaköy", "Osmancık", "Sungurlu", "Uğurludağ"],
+    "Denizli": ["Acıpayam", "Babadağ", "Baklan", "Bekilli", "Beyağaç", "Bozkurt", "Buldan", "Çal", "Çameli", "Çardak", "Çivril", "Güney", "Honaz", "Kale", "Merkezefendi", "Pamukkale", "Sarayköy", "Serinhisar", "Tavas"],
+    "Diyarbakır": ["Bağlar", "Bismil", "Çermik", "Çınar", "Çüngüş", "Dicle", "Eğil", "Ergani", "Hani", "Hazro", "Kayapınar", "Kocaköy", "Kulp", "Lice", "Silvan", "Sur", "Yenişehir"],
+    "Düzce": ["Akçakoca", "Cumayeri", "Çilimli", "Gölyaka", "Gümüşova", "Kaynaşlı", "Merkez", "Yığılca"],
+    "Edirne": ["Enez", "Havsa", "İpsala", "Keşan", "Lalapaşa", "Meriç", "Merkez", "Süloğlu", "Uzunköprü"],
+    "Elazığ": ["Ağın", "Alacakaya", "Arıcak", "Baskil", "Karakoçan", "Keban", "Kovancılar", "Maden", "Merkez", "Palu", "Sivrice"],
+    "Erzincan": ["Çayırlı", "İliç", "Kemah", "Kemaliye", "Merkez", "Otlukbeli", "Refahiye", "Tercan", "Üzümlü"],
+    "Erzurum": ["Aşkale", "Aziziye", "Çat", "Hınıs", "Horasan", "İspir", "Karaçoban", "Karayazı", "Köprüköy", "Narman", "Oltu", "Olur", "Palandöken", "Pasinler", "Pazaryolu", "Şenkaya", "Tekman", "Tortum", "Uzundere", "Yakutiye"],
+    "Eskişehir": ["Alpu", "Beylikova", "Çifteler", "Günyüzü", "Han", "İnönü", "Mahmudiye", "Mihalgazi", "Mihalıççık", "Odunpazarı", "Sarıcakaya", "Seyitgazi", "Sivrihisar", "Tepebaşı"],
+    "Gaziantep": ["Araban", "İslahiye", "Karkamış", "Nizip", "Nurdağı", "Oğuzeli", "Şahinbey", "Şehitkamil", "Yavuzeli"],
+    "Giresun": ["Alucra", "Bulancak", "Çamoluk", "Çanakçı", "Dereli", "Doğankent", "Espiye", "Eynesil", "Görele", "Güce", "Keşap", "Merkez", "Piraziz", "Şebinkarahisar", "Tirebolu", "Yağlıdere"],
+    "Gümüşhane": ["Kelkit", "Köse", "Kürtün", "Merkez", "Şiran", "Torul"],
+    "Hakkari": ["Çukurca", "Derecik", "Merkez", "Şemdinli", "Yüksekova"],
+    "Hatay": ["Altınözü", "Antakya", "Arsuz", "Belen", "Defne", "Dörtyol", "Erzin", "Hassa", "İskenderun", "Kırıkhan", "Kumlu", "Payas", "Reyhanlı", "Samandağ", "Yayladağı"],
+    "Iğdır": ["Aralık", "Karakoyunlu", "Merkez", "Tuzluca"],
+    "Isparta": ["Aksu", "Atabey", "Eğirdir", "Gelendost", "Gönen", "Keçiborlu", "Merkez", "Senirkent", "Sütçüler", "Şarkikaraağaç", "Uluborlu", "Yalvaç", "Yenişarbademli"],
+    "İstanbul": ["Adalar", "Arnavutköy", "Ataşehir", "Avcılar", "Bağcılar", "Bahçelievler", "Bakırköy", "Başakşehir", "Bayrampaşa", "Beşiktaş", "Beykoz", "Beylikdüzü", "Beyoğlu", "Büyükçekmece", "Çatalca", "Çekmeköy", "Esenler", "Esenyurt", "Eyüpsultan", "Fatih", "Gaziosmanpaşa", "Güngören", "Kadıköy", "Kağıthane", "Kartal", "Küçükçekmece", "Maltepe", "Pendik", "Sancaktepe", "Sarıyer", "Silivri", "Sultanbeyli", "Sultangazi", "Şile", "Şişli", "Tuzla", "Ümraniye", "Üsküdar", "Zeytinburnu"],
+    "İzmir": ["Aliağa", "Balçova", "Bayındır", "Bayraklı", "Bergama", "Beydağ", "Bornova", "Buca", "Çeşme", "Çiğli", "Dikili", "Foça", "Gaziemir", "Güzelbahçe", "Karabağlar", "Karaburun", "Karşıyaka", "Kemalpaşa", "Kınık", "Kiraz", "Konak", "Menderes", "Menemen", "Narlıdere", "Ödemiş", "Seferihisar", "Selçuk", "Tire", "Torbalı", "Urla"],
+    "Kahramanmaraş": ["Afşin", "Andırın", "Çağlayancerit", "Dulkadiroğlu", "Ekinözü", "Elbistan", "Göksun", "Nurhak", "Onikişubat", "Pazarcık", "Türkoğlu"],
+    "Karabük": ["Eflani", "Eskipazar", "Merkez", "Ovacık", "Safranbolu", "Yenice"],
+    "Karaman": ["Ayrancı", "Başyayla", "Ermenek", "Kazımkarabekir", "Merkez", "Sarıveliler"],
+    "Kars": ["Akyaka", "Arpaçay", "Digor", "Kağızman", "Merkez", "Sarıkamış", "Selim", "Susuz"],
+    "Kastamonu": ["Abana", "Ağlı", "Araç", "Azdavay", "Bozkurt", "Cide", "Çatalzeytin", "Daday", "Devrekani", "Doğanyurt", "Hanönü", "İhsangazi", "İnebolu", "Küre", "Merkez", "Pınarbaşı", "Seydiler", "Şenpazar", "Taşköprü", "Tosya"],
+    "Kayseri": ["Akkışla", "Bünyan", "Develi", "Felahiye", "Hacılar", "İncesu", "Kocasinan", "Melikgazi", "Özvatan", "Pınarbaşı", "Sarıoğlan", "Sarız", "Talas", "Tomarza", "Yahyalı", "Yeşilhisar"],
+    "Kırıkkale": ["Bahşılı", "Balışeyh", "Çelebi", "Delice", "Karakeçili", "Keskin", "Merkez", "Sulakyurt", "Yahşihan"],
+    "Kırklareli": ["Babaeski", "Demirköy", "Kofçaz", "Lüleburgaz", "Merkez", "Pehlivanköy", "Pınarhisar", "Vize"],
+    "Kırşehir": ["Akçakent", "Akpınar", "Boztepe", "Çiçekdağı", "Kaman", "Merkez", "Mucur"],
+    "Kilis": ["Elbeyli", "Merkez", "Musabeyli", "Polateli"],
+    "Kocaeli": ["Başiskele", "Çayırova", "Darıca", "Derince", "Dilovası", "Gebze", "Gölcük", "İzmit", "Kandıra", "Karamürsel", "Kartepe", "Körfez"],
+    "Konya": ["Ahırlı", "Akören", "Akşehir", "Altınekin", "Beyşehir", "Bozkır", "Cihanbeyli", "Çeltik", "Çumra", "Derbent", "Derebucak", "Doğanhisar", "Emirgazi", "Ereğli", "Güneysınır", "Hadim", "Halkapınar", "Hüyük", "Ilgın", "Kadınhanı", "Karapınar", "Karatay", "Kulu", "Meram", "Sarayönü", "Selçuklu", "Seydişehir", "Taşkent", "Tuzlukçu", "Yalıhüyük", "Yunak"],
+    "Kütahya": ["Altıntaş", "Aslanapa", "Çavdarhisar", "Domaniç", "Dumlupınar", "Emet", "Gediz", "Hisarcık", "Merkez", "Pazarlar", "Simav", "Şaphane", "Tavşanlı"],
+    "Malatya": ["Akçadağ", "Arapgir", "Arguvan", "Battalgazi", "Darende", "Doğanşehir", "Doğanyol", "Hekimhan", "Kale", "Kuluncak", "Pütürge", "Yazıhan", "Yeşilyurt"],
+    "Manisa": ["Ahmetli", "Akhisar", "Alaşehir", "Demirci", "Gölmarmara", "Gördes", "Kırkağaç", "Köprübaşı", "Kula", "Salihli", "Sarıgöl", "Saruhanlı", "Selendi", "Soma", "Şehzadeler", "Turgutlu", "Yunusemre"],
+    "Mardin": ["Artuklu", "Dargeçit", "Derik", "Kızıltepe", "Mazıdağı", "Midyat", "Nusaybin", "Ömerli", "Savur", "Yeşilli"],
+    "Mersin": ["Akdeniz", "Anamur", "Aydıncık", "Bozyazı", "Çamlıyayla", "Erdemli", "Gülnar", "Mezitli", "Mut", "Silifke", "Tarsus", "Toroslar", "Yenişehir"],
+    "Muğla": ["Bodrum", "Dalaman", "Datça", "Fethiye", "Kavaklıdere", "Köyceğiz", "Marmaris", "Menteşe", "Milas", "Ortaca", "Seydikemer", "Ula", "Yatağan"],
+    "Muş": ["Bulanık", "Hasköy", "Korkut", "Malazgirt", "Merkez", "Varto"],
+    "Nevşehir": ["Acıgöl", "Avanos", "Derinkuyu", "Gülşehir", "Hacıbektaş", "Kozaklı", "Merkez", "Ürgüp"],
+    "Niğde": ["Altunhisar", "Bor", "Çamardı", "Çiftlik", "Merkez", "Ulukışla"],
+    "Ordu": ["Akkuş", "Altınordu", "Aybastı", "Çamaş", "Çatalpınar", "Çaybaşı", "Fatsa", "Gölköy", "Gülyalı", "Gürgentepe", "İkizce", "Kabadüz", "Kabataş", "Korgan", "Kumru", "Mesudiye", "Perşembe", "Ulubey", "Ünye"],
+    "Osmaniye": ["Bahçe", "Düziçi", "Hasanbeyli", "Kadirli", "Merkez", "Sumbas", "Toprakkale"],
+    "Rize": ["Ardeşen", "Çamlıhemşin", "Çayeli", "Derepazarı", "Fındıklı", "Güneysu", "Hemşin", "İkizdere", "İyidere", "Kalkandere", "Merkez", "Pazar"],
+    "Sakarya": ["Adapazarı", "Akyazı", "Arifiye", "Erenler", "Ferizli", "Geyve", "Hendek", "Karapürçek", "Karasu", "Kaynarca", "Kocaali", "Pamukova", "Sapanca", "Serdivan", "Söğütlü", "Taraklı"],
+    "Samsun": ["19 Mayıs", "Alaçam", "Asarcık", "Atakum", "Ayvacık", "Bafra", "Canik", "Çarşamba", "Havza", "İlkadım", "Kavak", "Ladik", "Salıpazarı", "Tekkeköy", "Terme", "Vezirköprü", "Yakakent"],
+    "Siirt": ["Baykan", "Eruh", "Kurtalan", "Merkez", "Pervari", "Şirvan", "Tillo"],
+    "Sinop": ["Ayancık", "Boyabat", "Dikmen", "Durağan", "Erfelek", "Gerze", "Merkez", "Saraydüzü", "Türkeli"],
+    "Sivas": ["Akıncılar", "Altınyayla", "Divriği", "Doğanşar", "Gemerek", "Gölova", "Gürün", "Hafik", "İmranlı", "Kangal", "Koyulhisar", "Merkez", "Suşehri", "Şarkışla", "Ulaş", "Yıldızeli", "Zara"],
+    "Şanlıurfa": ["Akçakale", "Birecik", "Bozova", "Ceylanpınar", "Eyyübiye", "Halfeti", "Haliliye", "Harran", "Hilvan", "Karaköprü", "Siverek", "Suruç", "Viranşehir"],
+    "Şırnak": ["Beytüşşebap", "Cizre", "Güçlükonak", "İdil", "Merkez", "Silopi", "Uludere"],
+    "Tekirdağ": ["Çerkezköy", "Çorlu", "Ergene", "Hayrabolu", "Kapaklı", "Malkara", "Marmaraereğlisi", "Muratlı", "Saray", "Süleymanpaşa", "Şarköy"],
+    "Tokat": ["Almus", "Artova", "Başçiftlik", "Erbaa", "Merkez", "Niksar", "Pazar", "Reşadiye", "Sulusaray", "Turhal", "Yeşilyurt", "Zile"],
+    "Trabzon": ["Akçaabat", "Araklı", "Arsin", "Beşikdüzü", "Çarşıbaşı", "Çaykara", "Dernekpazarı", "Düzköy", "Hayrat", "Köprübaşı", "Maçka", "Of", "Ortahisar", "Sürmene", "Şalpazarı", "Tonya", "Vakfıkebir", "Yomra"],
+    "Tunceli": ["Çemişgezek", "Hozat", "Mazgirt", "Merkez", "Nazımiye", "Ovacık", "Pertek", "Pülümür"],
+    "Uşak": ["Banaz", "Eşme", "Karahallı", "Merkez", "Sivaslı", "Ulubey"],
+    "Van": ["Bahçesaray", "Başkale", "Çaldıran", "Çatak", "Edremit", "Erciş", "Gevaş", "Gürpınar", "İpekyolu", "Muradiye", "Özalp", "Saray", "Tuşba"],
+    "Yalova": ["Altınova", "Armutlu", "Çınarcık", "Çiftlikköy", "Merkez", "Termal"],
+    "Yozgat": ["Akdağmadeni", "Aydıncık", "Boğazlıyan", "Çandır", "Çayıralan", "Çekerek", "Kadışehri", "Merkez", "Saraykent", "Sarıkaya", "Sorgun", "Şefaatli", "Yenifakılı", "Yerköy"],
+    "Zonguldak": ["Alaplı", "Çaycuma", "Devrek", "Ereğli", "Gökçebey", "Kilimli", "Kozlu", "Merkez"]
 }
 
 # ==========================================
@@ -128,7 +128,7 @@ URUN_KALIBRASYON = {
 # KALICI HAFIZA (SESSION STATE)
 # ==========================================
 if "harita_merkez" not in st.session_state:
-    st.session_state["harita_merkez"] = [39.5750, 26.8200]  # Varsayılan: Edremit / Balıkesir
+    st.session_state["harita_merkez"] = [39.5750, 26.8200]
 if "harita_zoom" not in st.session_state:
     st.session_state["harita_zoom"] = 16
 if "konum_kaynagi" not in st.session_state:
@@ -150,9 +150,9 @@ if "arazi_hatasi" not in st.session_state:
 @st.cache_data(ttl=86400)
 def il_ilce_koordinat_bul(il, ilce):
     try:
-        sorgu = f"{ilce}, {il}, Türkiye"
+        sorgu = f"{il}, Türkiye" if ilce == "Merkez" else f"{ilce}, {il}, Türkiye"
         url = f"https://nominatim.openstreetmap.org/search?format=json&q={sorgu}&limit=1"
-        headers = {"User-Agent": "AgroSatAI-AkademikProje/2.0"}
+        headers = {"User-Agent": "ZeytinAI-AkademikProje/4.0"}
         res = requests.get(url, headers=headers, timeout=5).json()
         if res:
             return float(res[0]["lat"]), float(res[0]["lon"])
@@ -207,7 +207,7 @@ def parsel_arazi_dogrula(poligon):
             (m_lat, (m_lon + minx) / 2),
         ]
 
-        headers = {"User-Agent": "AgroSatAI-AkademikProje/2.0"}
+        headers = {"User-Agent": "ZeytinAI-AkademikProje/4.0"}
         yasakli_kat = ["building", "shop", "amenity", "office", "industrial"]
         yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "parking"]
 
@@ -284,7 +284,6 @@ def parsel_uydu_analizi(poligon, urun_adi):
     B = ham_arr[:, :, 2] / 255.0
     parlaklik = (R + G + B) / 3.0
 
-    # Spektral İndeks Hesaplamaları (Seçilen Ürüne Göre Kalibre)
     ndvi = (G - R) / (G + R + 1e-5)
     savi = ((G - R) / (G + R + 0.5)) * 1.5
     ndre = (G - (0.7 * R + 0.3 * B)) / (G + (0.7 * R + 0.3 * B) + 1e-5)
@@ -363,13 +362,13 @@ if JS_EVAL_AKTIF and st.session_state["son_il_ilce"][0] == "Konumum (Otomatik)":
 # SOL YAN MENÜ (SIDEBAR) - KONUM, İL/İLÇE VE ÜRÜN SEÇİMİ
 # ==========================================
 with st.sidebar:
-    st.markdown("# 🛰️ AgroSatAI")
-    st.caption("Çok Ürünlü Uydu Tarım Analiz Sistemi")
+    st.markdown("# 🫒 ZeytinAI")
+    st.caption("Akıllı Tarım & Uydu Parsel Analiz Sistemi")
     st.markdown("---")
 
     st.markdown("### 1. Bölge ve Konum Seçimi")
-    secilen_il = st.selectbox("İl Seçin:", list(TURKIYE_ILLER.keys()))
-    secilen_ilce = st.selectbox("İlçe Seçin:", TURKIYE_ILLER[secilen_il])
+    secilen_il = st.selectbox("İl Seçin (81 İl):", list(TURKIYE_ILLER.keys()))
+    secilen_ilce = st.selectbox("İlçe Seçin (973 İlçe):", TURKIYE_ILLER[secilen_il])
 
     if (secilen_il, secilen_ilce) != st.session_state["son_il_ilce"]:
         st.session_state["son_il_ilce"] = (secilen_il, secilen_ilce)
@@ -398,7 +397,7 @@ with st.sidebar:
 # ==========================================
 # ANA EKRAN
 # ==========================================
-st.title("🛰️ AgroSatAI: Parsel ve Ürün Bazlı Uydu Sağlık Haritası")
+st.title("🫒 ZeytinAI: Parsel ve Ürün Bazlı Uydu Sağlık Haritası")
 st.markdown("Sol menüden **konumunuzu / il-ilçenizi** ve **ürün türünü** seçin; ardından haritada **tek nokta (100m çap)** veya **poligon çizimi** ile spektral sağlık grafiğini çıkarın.")
 
 st.subheader("1. Parsel Sınırı Seçimi")
