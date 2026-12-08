@@ -8,3 +8,5 @@ pandas
 plotly
 requests
 streamlit-js-eval
+rasterio
+pyproj
