@@ -10,13 +10,131 @@ from io import BytesIO
 from datetime import datetime
 import math
 
+try:
+    from streamlit_js_eval import get_geolocation
+    JS_EVAL_AKTIF = True
+except ImportError:
+    JS_EVAL_AKTIF = False
+
 st.set_page_config(
-    page_title="ZeytinAI - Uydu Parsel Sağlık Analizi",
-    page_icon="🫒",
+    page_title="AgroSatAI - Uydu Parsel ve Ürün Sağlık Analizi",
+    page_icon="🛰️",
     layout="wide"
 )
 
-# Kalıcı Hafıza (Session State)
+# ==========================================
+# TÜRKİYE İL VE ÖRNEK İLÇE VERİTABANI + DİNAMİK KOORDİNAT ÇÖZÜCÜ
+# ==========================================
+TURKIYE_ILLER = {
+    "Konumum (Otomatik)": ["Mevcut Konum"],
+    "Balıkesir": ["Edremit", "Ayvalık", "Burhaniye", "Havran", "Gömeç", "Bandırma", "Gönen", "Altıeylül", "Karesi", "Susurluk"],
+    "İzmir": ["Bergama", "Dikili", "Menemen", "Torbalı", "Ödemiş", "Tire", "Urla", "Seferihisar", "Kemalpaşa", "Selçuk"],
+    "Manisa": ["Akhisar", "Salihli", "Turgutlu", "Soma", "Alaşehir", "Saruhanlı", "Kırkağaç", "Şehzadeler", "Yunusemre"],
+    "Çanakkale": ["Ezine", "Ayvacık", "Bayramiç", "Biga", "Çan", "Gelibolu", "Lapseki", "Merkez"],
+    "Bursa": ["Gemlik", "Mudanya", "Orhangazi", "İznik", "Karacabey", "Mustafakemalpaşa", "Nilüfer", "Osmangazi"],
+    "Aydın": ["Söke", "Nazilli", "Kuşadası", "Germencik", "İncirliova", "Çine", "Efeler", "Didim"],
+    "Muğla": ["Milas", "Bodrum", "Fethiye", "Menteşe", "Ortaca", "Köyceğiz", "Yatağan", "Datça"],
+    "Konya": ["Çumra", "Karatay", "Selçuklu", "Meram", "Ereğli", "Akşehir", "Beyşehir", "Cihanbeyli", "Kulu"],
+    "Adana": ["Seyhan", "Yüreğir", "Çukurova", "Ceyhan", "Kozan", "Karataş", "İmamoğlu"],
+    "Şanlıurfa": ["Harran", "Akçakale", "Siverek", "Viranşehir", "Suruç", "Birecik", "Haliliye", "Eyyübiye"],
+    "Tekirdağ": ["Süleymanpaşa", "Çorlu", "Çerkezköy", "Malkara", "Hayrabolu", "Şarköy", "Muratlı"],
+    "Edirne": ["Merkez", "Keşan", "Uzunköprü", "İpsala", "Havsa", "Enez"],
+    "Antalya": ["Serik", "Manavgat", "Kumluca", "Finike", "Alanya", "Gazipaşa", "Elmalı", "Aksu"],
+    "Mersin": ["Tarsus", "Erdemli", "Silifke", "Anamur", "Mut", "Akdeniz", "Toroslar"],
+    "Ankara": ["Polatlı", "Haymana", "Gölbaşı", "Beypazarı", "Şereflikoçhisar", "Çubuk", "Yenimahalle"],
+    "İstanbul": ["Silivri", "Çatalca", "Büyükçekmece", "Arnavutköy", "Şile", "Beykoz"],
+    "Samsun": ["Bafra", "Çarşamba", "Terme", "Vezirköprü", "Havza", "Atakum", "İlkadım"],
+    "Diyarbakır": ["Bismil", "Silvan", "Ergani", "Çınar", "Sur", "Bağlar", "Kayapınar"],
+    "Gaziantep": ["Nizip", "İslahiye", "Araban", "Oğuzeli", "Şahinbey", "Şehitkamil"],
+    "Hatay": ["Antakya", "İskenderun", "Reyhanlı", "Kırıkhan", "Samandağ", "Dörtyol", "Altınözü"],
+    "Kahramanmaraş": ["Elbistan", "Afşin", "Türkoğlu", "Pazarcık", "Onikişubat", "Dulkadiroğlu"],
+    "Denizli": ["Çivril", "Acıpayam", "Tavas", "Sarayköy", "Pamukkale", "Merkezefendi"],
+    "Sakarya": ["Adapazarı", "Akyazı", "Hendek", "Karasu", "Geyve", "Pamukova"],
+    "Eskişehir": ["Odunpazarı", "Tepebaşı", "Sivrihisar", "Çifteler", "Alpu"],
+    "Kayseri": ["Melikgazi", "Kocasinan", "Develi", "Yahyalı", "Bünyan"],
+    "Malatya": ["Battalgazi", "Yeşilyurt", "Doğanşehir", "Akçadağ", "Darende"],
+    "Erzurum": ["Yakutiye", "Palandöken", "Aziziye", "Pasinler", "Horasan", "Oltu"],
+    "Trabzon": ["Ortahisar", "Akçaabat", "Araklı", "Of", "Yomra", "Vakfıkebir"],
+    "Rize": ["Merkez", "Çayeli", "Ardeşen", "Pazar", "Fındıklı"],
+    "Ordu": ["Altınordu", "Ünye", "Fatsa", "Perşembe", "Kumru"],
+    "Giresun": ["Merkez", "Bulancak", "Espiye", "Görele", "Tirebolu"],
+    "Afyonkarahisar": ["Merkez", "Sandıklı", "Dinar", "Bolvadin", "Emirdağ"],
+    "Kütahya": ["Merkez", "Tavşanlı", "Simav", "Gediz", "Emet"],
+    "Uşak": ["Merkez", "Banaz", "Eşme", "Ulubey"],
+    "Isparta": ["Merkez", "Yalvaç", "Eğirdir", "Şarkikaraağaç", "Senirkent"],
+    "Burdur": ["Merkez", "Bucak", "Gölhisar", "Tefenni"],
+    "Mardin": ["Kızıltepe", "Artuklu", "Nusaybin", "Midyat", "Derik"],
+    "Batman": ["Merkez", "Kozluk", "Beşiri", "Sason"],
+    "Van": ["İpekyolu", "Tuşba", "Edremit", "Erciş", "Gevaş"],
+    "Elazığ": ["Merkez", "Kovancılar", "Karakoçan", "Baskil"],
+    "Sivas": ["Merkez", "Şarkışla", "Suşehri", "Zara", "Kangal"],
+    "Tokat": ["Merkez", "Erbaa", "Turhal", "Niksar", "Zile"],
+    "Amasya": ["Merkez", "Merzifon", "Suluova", "Taşova"],
+    "Çorum": ["Merkez", "Sungurlu", "Osmancık", "İskilip", "Alaca"],
+    "Yozgat": ["Merkez", "Sorgun", "Akdağmadeni", "Yerköy", "Boğazlıyan"],
+    "Kırşehir": ["Merkez", "Kaman", "Mucur"],
+    "Nevşehir": ["Merkez", "Ürgüp", "Avanos", "Gülşehir"],
+    "Niğde": ["Merkez", "Bor", "Çiftlik", "Ulukışla"],
+    "Aksaray": ["Merkez", "Ortaköy", "Eskil", "Güzelyurt"],
+    "Karaman": ["Merkez", "Ermenek", "Sarıveliler"],
+    "Kırıkkale": ["Merkez", "Yahşihan", "Keskin"],
+    "Çankırı": ["Merkez", "Çerkeş", "Ilgaz"],
+    "Kastamonu": ["Merkez", "Tosya", "Taşköprü", "İnebolu"],
+    "Sinop": ["Merkez", "Boyabat", "Gerze", "Ayancık"],
+    "Zonguldak": ["Merkez", "Ereğli", "Çaycuma", "Devrek"],
+    "Bartın": ["Merkez", "Ulus", "Amasra"],
+    "Karabük": ["Merkez", "Safranbolu", "Yenice"],
+    "Bolu": ["Merkez", "Gerede", "Mudurnu", "Göynük"],
+    "Düzce": ["Merkez", "Akçakoca", "Cumayeri", "Gölyaka"],
+    "Kocaeli": ["İzmit", "Gebze", "Kandıra", "Karamürsel", "Gölcük"],
+    "Yalova": ["Merkez", "Çiftlikköy", "Altınova", "Armutlu"],
+    "Bilecik": ["Merkez", "Bozüyük", "Osmaneli", "Söğüt"],
+    "Kırklareli": ["Merkez", "Lüleburgaz", "Babaeski", "Vize"],
+    "Osmaniye": ["Merkez", "Kadirli", "Düziçi", "Bahçe"],
+    "Kilis": ["Merkez", "Musabeyli", "Elbeyli"],
+    "Adıyaman": ["Merkez", "Kahta", "Besni", "Gölbaşı"],
+    "Şırnak": ["Cizre", "Silopi", "Merkez", "İdil"],
+    "Siirt": ["Merkez", "Kurtalan", "Pervari"],
+    "Hakkari": ["Merkez", "Yüksekova", "Şemdinli"],
+    "Bitlis": ["Tatvan", "Merkez", "Ahlat", "Adilcevaz"],
+    "Muş": ["Merkez", "Bulanık", "Malazgirt"],
+    "Bingöl": ["Merkez", "Genç", "Solhan"],
+    "Tunceli": ["Merkez", "Pertek", "Çemişgezek"],
+    "Erzincan": ["Merkez", "Tercan", "Üzümlü"],
+    "Gümüşhane": ["Merkez", "Kelkit", "Şiran"],
+    "Bayburt": ["Merkez", "Demirözü"],
+    "Artvin": ["Merkez", "Hopa", "Borçka", "Arhavi"],
+    "Ardahan": ["Merkez", "Göle", "Çıldır"],
+    "Kars": ["Merkez", "Kağızman", "Sarıkamış"],
+    "Iğdır": ["Merkez", "Tuzluca", "Aralık"],
+    "Ağrı": ["Doğubayazıt", "Patnos", "Merkez", "Eleşkirt"]
+}
+
+# ==========================================
+# TARIM ÜRÜNLERİ VE SPEKTRAL KALİBRASYON PARAMETRELERİ
+# ==========================================
+URUN_KALIBRASYON = {
+    "🫒 Zeytin": {"ndvi_ust": 0.05, "ndvi_alt": -0.02, "su_esik": 0.04, "aciklama": "Ağaç tacı ve sıra arası toprak ayrımı optimize edildi."},
+    "🌽 Mısır": {"ndvi_ust": 0.14, "ndvi_alt": 0.03, "su_esik": 0.08, "aciklama": "Yüksek biyokütle ve yoğun sulama ihtiyacı kalibrasyonu aktif."},
+    "🌾 Buğday / Arpa": {"ndvi_ust": 0.10, "ndvi_alt": 0.01, "su_esik": 0.05, "aciklama": "Tahıl kardeşlenme ve başaklanma dönemi örtü yoğunluğu aktif."},
+    "🌻 Ayçiçeği": {"ndvi_ust": 0.12, "ndvi_alt": 0.02, "su_esik": 0.06, "aciklama": "Geniş yapraklı yazlık bitki klorofil ve nem eşiği aktif."},
+    "☁️ Pamuk": {"ndvi_ust": 0.13, "ndvi_alt": 0.03, "su_esik": 0.07, "aciklama": "Koza gelişimi ve düzenli sulama stresi hassasiyeti aktif."},
+    "🍇 Üzüm Bağı": {"ndvi_ust": 0.07, "ndvi_alt": -0.01, "su_esik": 0.04, "aciklama": "Sıra dikim bağ omcası yaprak yoğunluğu kalibrasyonu aktif."},
+    "🍎 Meyve Bahçesi (Elma / Şeftali / Narenciye)": {"ndvi_ust": 0.09, "ndvi_alt": 0.00, "su_esik": 0.06, "aciklama": "Kapalı taç yapılı meyve ağaçları için klorofil analizi aktif."},
+    "🍚 Çeltik (Pirinç)": {"ndvi_ust": 0.11, "ndvi_alt": 0.02, "su_esik": 0.12, "aciklama": "Tava içi su seviyesi ve yüksek nem indeksi kalibrasyonu aktif."}
+}
+
+# ==========================================
+# KALICI HAFIZA (SESSION STATE)
+# ==========================================
+if "harita_merkez" not in st.session_state:
+    st.session_state["harita_merkez"] = [39.5750, 26.8200]  # Varsayılan: Edremit / Balıkesir
+if "harita_zoom" not in st.session_state:
+    st.session_state["harita_zoom"] = 16
+if "konum_kaynagi" not in st.session_state:
+    st.session_state["konum_kaynagi"] = "Varsayılan Konum (Edremit / Balıkesir)"
+if "son_il_ilce" not in st.session_state:
+    st.session_state["son_il_ilce"] = ("Konumum (Otomatik)", "Mevcut Konum")
 if "parsel_poligon" not in st.session_state:
     st.session_state["parsel_poligon"] = None
 if "secim_tipi" not in st.session_state:
@@ -26,7 +144,22 @@ if "uydu_analiz" not in st.session_state:
 if "arazi_hatasi" not in st.session_state:
     st.session_state["arazi_hatasi"] = None
 
-# 100 Metre Çap (50m Yarıçap) Dairesel Poligon Üretici
+# ==========================================
+# YARDIMCI FONKSİYONLAR
+# ==========================================
+@st.cache_data(ttl=86400)
+def il_ilce_koordinat_bul(il, ilce):
+    try:
+        sorgu = f"{ilce}, {il}, Türkiye"
+        url = f"https://nominatim.openstreetmap.org/search?format=json&q={sorgu}&limit=1"
+        headers = {"User-Agent": "AgroSatAI-AkademikProje/2.0"}
+        res = requests.get(url, headers=headers, timeout=5).json()
+        if res:
+            return float(res[0]["lat"]), float(res[0]["lon"])
+    except Exception:
+        pass
+    return 39.5750, 26.8200
+
 def cember_poligon_olustur(lat, lon, yaricap_metre=50, nokta_sayisi=64):
     koordinatlar = []
     d_lat = yaricap_metre / 111320.0
@@ -40,7 +173,6 @@ def cember_poligon_olustur(lat, lon, yaricap_metre=50, nokta_sayisi=64):
     koordinatlar.append(koordinatlar[0])
     return Polygon(koordinatlar)
 
-# Poligon Alanını (m²) Hesaplama
 def alan_hesapla_m2(poligon):
     merkez_lat = poligon.centroid.y
     metre_lat = 111320.0
@@ -48,7 +180,6 @@ def alan_hesapla_m2(poligon):
     olcekli = [(x * metre_lon, y * metre_lat) for x, y in poligon.exterior.coords]
     return round(Polygon(olcekli).area, 1)
 
-# Enlem/Boylamı Harita Karosu (Tile) Piksel Koordinatına Çevirme
 def latlon_to_global_pixel(lat_deg, lon_deg, zoom):
     lat_rad = math.radians(lat_deg)
     n = 2.0 ** zoom
@@ -56,20 +187,17 @@ def latlon_to_global_pixel(lat_deg, lon_deg, zoom):
     y = (1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n * 256.0
     return x, y
 
-# Çok Noktalı Arazi Türü Doğrulama (Merkez + Köşeler Deniz ve Bina Kontrolü)
 def parsel_arazi_dogrula(poligon):
     try:
         m_lat = poligon.centroid.y
         m_lon = poligon.centroid.x
 
-        # 1. Deniz / Rakım Kontrolü
         elev_url = f"https://api.open-meteo.com/v1/elevation?latitude={m_lat}&longitude={m_lon}"
         elev_res = requests.get(elev_url, timeout=5).json()
         rakim = elev_res.get("elevation", [10])[0]
         if rakim <= 0:
             return False, "Geçersiz Parsel (Deniz / Su Alanı): Seçilen alan su kütlesi üzerindedir.", 0
 
-        # 2. Merkez + Sınır Noktalarında Yapı / Bina Kontrolü
         minx, miny, maxx, maxy = poligon.bounds
         kontrol_noktalari = [
             (m_lat, m_lon),
@@ -79,7 +207,7 @@ def parsel_arazi_dogrula(poligon):
             (m_lat, (m_lon + minx) / 2),
         ]
 
-        headers = {"User-Agent": "ZeytinAI-AkademikProje/4.0"}
+        headers = {"User-Agent": "AgroSatAI-AkademikProje/2.0"}
         yasakli_kat = ["building", "shop", "amenity", "office", "industrial"]
         yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "parking"]
 
@@ -94,14 +222,14 @@ def parsel_arazi_dogrula(poligon):
             adres = geo_res.get("address", {})
 
             if kategori in yasakli_kat or tip in yasakli_tip or "building" in adres:
-                return False, "Geçersiz Parsel (Yerleşim / Bina Alanı): Seçilen sınırlar içinde yapı tespit edildi. Lütfen zeytinlik / tarım arazisi seçin.", rakim
+                return False, "Geçersiz Parsel (Yerleşim / Bina Alanı): Seçilen sınırlar içinde yapı tespit edildi. Lütfen tarım arazisi seçin.", rakim
 
-        return True, f"Tarım / Zeytinlik Parseli Doğrulandı (Rakım: {int(rakim)} m)", rakim
+        return True, f"Tarım Parseli Doğrulandı (Rakım: {int(rakim)} m)", rakim
     except Exception:
         return True, "Parsel Koordinatı Doğrulandı", 50
 
-# Seçilen Poligonun İçini Maskeleyip 5 İndeks Katmanını Hesaplayan Motor
-def parsel_uydu_analizi(poligon):
+def parsel_uydu_analizi(poligon, urun_adi):
+    kalibre = URUN_KALIBRASYON[urun_adi]
     zoom = 17
     minx, miny, maxx, maxy = poligon.bounds
 
@@ -156,20 +284,26 @@ def parsel_uydu_analizi(poligon):
     B = ham_arr[:, :, 2] / 255.0
     parlaklik = (R + G + B) / 3.0
 
-    # Spektral İndeks Hesaplamaları
+    # Spektral İndeks Hesaplamaları (Seçilen Ürüne Göre Kalibre)
     ndvi = (G - R) / (G + R + 1e-5)
     savi = ((G - R) / (G + R + 0.5)) * 1.5
     ndre = (G - (0.7 * R + 0.3 * B)) / (G + (0.7 * R + 0.3 * B) + 1e-5)
     cirededge = (G / (R + 0.05)) - 1.0
     ndwi_ham = (G - B) / (G + B + 1e-5)
     ndwi = np.where((G > R) & (parlaklik < 0.70), ndwi_ham, -0.25)
+    kuraklik = (ndvi + ndwi) / 2.0
+
+    u_ust = kalibre["ndvi_ust"]
+    u_alt = kalibre["ndvi_alt"]
+    su_ust = kalibre["su_esik"]
 
     indeks_sozlugu = {
-        "NDVI (Bitki Canlılığı İndeksi)": (ndvi, 0.05, -0.02),
-        "SAVI (Topraktan Arındırılmış Zeytin Tacı)": (savi, 0.06, -0.02),
-        "NDRE (Kırmızı Kenar Erken Stres İndeksi)": (ndre, 0.08, 0.00),
-        "CIrededge (Klorofil & Besin İndeksi)": (cirededge, 0.12, -0.05),
-        "NDWI (Bitki Su ve Nem İndeksi)": (ndwi, 0.04, -0.04),
+        "NDVI (Bitki Canlılığı İndeksi)": (ndvi, u_ust, u_alt),
+        "NDWI (Bitki Su ve Nem İndeksi)": (ndwi, su_ust, -0.04),
+        "MSI / Kuraklık Stres İndeksi": (kuraklik, u_ust * 0.8, -0.03),
+        "CIrededge (Klorofil & Besin İndeksi)": (cirededge, u_ust + 0.07, -0.05),
+        "NDRE (Kırmızı Kenar Erken Stres İndeksi)": (ndre, u_ust + 0.03, 0.00),
+        "SAVI (Topraktan Arındırılmış Bitki Örtüsü)": (savi, u_ust + 0.01, u_alt),
     }
 
     katman_sonuclari = {}
@@ -206,41 +340,67 @@ def parsel_uydu_analizi(poligon):
     return {
         "ham_maskeli_img": maskeli_ham_img,
         "katmanlar": katman_sonuclari,
-        "piksel_sayisi": toplam_ic_piksel
+        "piksel_sayisi": toplam_ic_piksel,
+        "urun_adi": urun_adi,
+        "urun_aciklama": kalibre["aciklama"]
     }
 
 # ==========================================
-# SOL YAN MENÜ (SIDEBAR)
+# TARAYICIDAN OTOMATİK KONUM ALMA (ADIM 1)
+# ==========================================
+if JS_EVAL_AKTIF and st.session_state["son_il_ilce"][0] == "Konumum (Otomatik)":
+    gps_veri = get_geolocation(component_key="tarayici_gps")
+    if gps_veri and isinstance(gps_veri, dict) and "coords" in gps_veri:
+        gps_lat = gps_veri["coords"]["latitude"]
+        gps_lon = gps_veri["coords"]["longitude"]
+        yeni_gps = [round(gps_lat, 5), round(gps_lon, 5)]
+        if st.session_state["harita_merkez"] != yeni_gps and st.session_state["parsel_poligon"] is None:
+            st.session_state["harita_merkez"] = yeni_gps
+            st.session_state["harita_zoom"] = 16
+            st.session_state["konum_kaynagi"] = f"Tarayıcı GPS Konumu ({yeni_gps[0]}, {yeni_gps[1]})"
+
+# ==========================================
+# SOL YAN MENÜ (SIDEBAR) - KONUM, İL/İLÇE VE ÜRÜN SEÇİMİ
 # ==========================================
 with st.sidebar:
-    st.markdown("# 🫒 ZeytinAI")
-    st.caption("Parsel Bazlı Uydu Spektral Sağlık Haritası")
+    st.markdown("# 🛰️ AgroSatAI")
+    st.caption("Çok Ürünlü Uydu Tarım Analiz Sistemi")
     st.markdown("---")
 
-    st.markdown("### Veri ve Analiz Bilgisi")
+    st.markdown("### 1. Bölge ve Konum Seçimi")
+    secilen_il = st.selectbox("İl Seçin:", list(TURKIYE_ILLER.keys()))
+    secilen_ilce = st.selectbox("İlçe Seçin:", TURKIYE_ILLER[secilen_il])
+
+    if (secilen_il, secilen_ilce) != st.session_state["son_il_ilce"]:
+        st.session_state["son_il_ilce"] = (secilen_il, secilen_ilce)
+        if secilen_il != "Konumum (Otomatik)":
+            lat_bul, lon_bul = il_ilce_koordinat_bul(secilen_il, secilen_ilce)
+            st.session_state["harita_merkez"] = [lat_bul, lon_bul]
+            st.session_state["harita_zoom"] = 15
+            st.session_state["konum_kaynagi"] = f"{secilen_ilce} / {secilen_il}"
+            st.session_state["parsel_poligon"] = None
+            st.session_state["uydu_analiz"] = None
+            st.session_state["arazi_hatasi"] = None
+            st.rerun()
+
+    st.caption(f"📍 **Aktif Odak:** {st.session_state['konum_kaynagi']}")
+
+    st.markdown("---")
+    st.markdown("### 2. Tarım Ürünü Seçimi")
+    secilen_urun = st.selectbox("Ekili Ürün Türü:", list(URUN_KALIBRASYON.keys()))
+    st.caption(f"🌱 {URUN_KALIBRASYON[secilen_urun]['aciklama']}")
+
+    st.markdown("---")
     st.info("🛰️ **Görüntü Kaynağı:** Güncel Uydu Karosu (Esri World Imagery)")
     st.caption(f"📅 **Sorgu Tarihi:** {datetime.now().strftime('%d.%m.%Y %H:%M')}")
-
-    st.markdown("### Durum")
-    if st.session_state["uydu_analiz"]:
-        st.success("✅ Parsel Sağlık Haritası Hazır")
-    elif st.session_state["parsel_poligon"]:
-        st.info("📍 Parsel Sınırı Seçildi")
-    else:
-        st.warning("🗺️ Haritadan Nokta veya Poligon Seçin")
-
-    st.markdown("---")
-    st.caption("Geliştirici: Ali İhsan Paker\nDers: Sistem Analizi ve Tasarımı")
+    st.caption("Geliştirici: Ali İhsan Paker")
 
 # ==========================================
-# ANA EKRAN BAŞLIĞI
+# ANA EKRAN
 # ==========================================
-st.title("🫒 ZeytinAI: Parsel Bazlı Uydu Bitki Sağlığı Haritası")
-st.markdown("Harita üzerinde **tek nokta (100m çap)** işaretleyerek veya **tarla sınırlarını kendiniz çizerek** güncel uydu görüntüsü üzerinden yeşil-sarı-kırmızılı bitki sağlığı grafiğini çıkarabilirsiniz.")
+st.title("🛰️ AgroSatAI: Parsel ve Ürün Bazlı Uydu Sağlık Haritası")
+st.markdown("Sol menüden **konumunuzu / il-ilçenizi** ve **ürün türünü** seçin; ardından haritada **tek nokta (100m çap)** veya **poligon çizimi** ile spektral sağlık grafiğini çıkarın.")
 
-# ==========================================
-# PARSEL SEÇİMİ VE UYDU SAĞLIK ANALİZİ
-# ==========================================
 st.subheader("1. Parsel Sınırı Seçimi")
 
 secim_modu = st.radio(
@@ -252,7 +412,7 @@ secim_modu = st.radio(
     horizontal=True
 )
 
-merkez = [39.5750, 26.8200]
+merkez = st.session_state["harita_merkez"]
 if st.session_state["parsel_poligon"] is not None:
     merkez = [
         st.session_state["parsel_poligon"].centroid.y,
@@ -261,7 +421,7 @@ if st.session_state["parsel_poligon"] is not None:
 
 harita = folium.Map(
     location=merkez,
-    zoom_start=17,
+    zoom_start=st.session_state["harita_zoom"],
     tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     attr="Esri World Imagery"
 )
@@ -291,7 +451,7 @@ if st.session_state["parsel_poligon"] is not None:
         fill=True,
         fill_color="#22c55e",
         fill_opacity=0.25,
-        tooltip="Seçili Zeytin Parseli"
+        tooltip=f"Seçili Parsel ({secilen_urun})"
     ).add_to(harita)
 
 harita_cikti = st_folium(harita, width=1000, height=420)
@@ -304,6 +464,7 @@ if "Tek Nokta" in secim_modu:
         if st.session_state["parsel_poligon"] != yeni_daire:
             st.session_state["parsel_poligon"] = yeni_daire
             st.session_state["secim_tipi"] = "Otomatik 100 Metre Çap Seçimi (50m Yarıçap)"
+            st.session_state["harita_zoom"] = 17
             st.session_state["uydu_analiz"] = None
             st.session_state["arazi_hatasi"] = None
             st.rerun()
@@ -314,6 +475,7 @@ else:
         if st.session_state["parsel_poligon"] != yeni_poligon:
             st.session_state["parsel_poligon"] = yeni_poligon
             st.session_state["secim_tipi"] = "Kullanıcı Çizimi (Özel Parsel Poligonu)"
+            st.session_state["harita_zoom"] = 17
             st.session_state["uydu_analiz"] = None
             st.session_state["arazi_hatasi"] = None
             st.rerun()
@@ -323,7 +485,10 @@ if st.session_state["parsel_poligon"] is not None:
     alan_m2 = alan_hesapla_m2(poligon)
     alan_donum = round(alan_m2 / 1000.0, 2)
 
-    st.success(f"✅ Seçili Parsel: **{st.session_state['secim_tipi']}** | Alan: **{alan_donum} Dönüm ({alan_m2} m²)**")
+    st.success(
+        f"✅ Seçili Parsel: **{st.session_state['secim_tipi']}** | "
+        f"Ürün: **{secilen_urun}** | Alan: **{alan_donum} Dönüm ({alan_m2} m²)**"
+    )
 
     col_btn1, col_btn2 = st.columns([2, 1])
     with col_btn1:
@@ -337,14 +502,14 @@ if st.session_state["parsel_poligon"] is not None:
             st.rerun()
 
     if analiz_baslat:
-        with st.spinner("Güncel uydu karosu çekiliyor, parsel dışı alanlar maskeleniyor ve sağlık grafiği oluşturuluyor..."):
+        with st.spinner(f"{secilen_urun} kalibrasyonuyla güncel uydu karosu analiz ediliyor..."):
             gecerli, mesaj, rakim = parsel_arazi_dogrula(poligon)
             if not gecerli:
                 st.session_state["arazi_hatasi"] = mesaj
                 st.session_state["uydu_analiz"] = None
                 st.rerun()
             else:
-                sonuc = parsel_uydu_analizi(poligon)
+                sonuc = parsel_uydu_analizi(poligon, secilen_urun)
                 sonuc["mesaj"] = mesaj
                 sonuc["alan_donum"] = alan_donum
                 sonuc["alan_m2"] = alan_m2
@@ -361,7 +526,7 @@ if st.session_state["uydu_analiz"] is not None:
 
     veri = st.session_state["uydu_analiz"]
     st.info(
-        f"📍 {veri['mesaj']} | Alan: **{veri['alan_donum']} Dönüm** | "
+        f"📍 {veri['mesaj']} | Ürün: **{veri['urun_adi']}** | Alan: **{veri['alan_donum']} Dönüm** | "
         f"Görüntü Kaynağı: **Güncel Uydu Karosu (Esri World Imagery)**"
     )
 
@@ -394,8 +559,9 @@ if st.session_state["uydu_analiz"] is not None:
     with g3:
         st.markdown("### Spektral Katman Rehberi")
         st.markdown(
+            f"**Seçili Ürün Kalibrasyonu:** {veri['urun_adi']}\n\n"
             "- **Yeşil Bölgeler:** İlgili indekste yüksek canlılık / yeterli su ve klorofil.\n"
-            "- **Sarı Bölgeler:** Erken stres başlangıcı veya seyrek taç örtüsü.\n"
-            "- **Kırmızı Bölgeler:** Yoğun stres, kuraklık veya hastalık riski taşıyan noktalar.\n\n"
-            "*Parsel sınırının dışındaki komşu tarlalar ve yollar maskelenerek analize dahil edilmemiştir.*"
+            "- **Sarı Bölgeler:** Erken stres başlangıcı veya seyrek bitki örtüsü.\n"
+            "- **Kırmızı Bölgeler:** Yoğun kuraklık, su veya besin stresi taşıyan noktalar.\n\n"
+            "*Parsel sınırının dışındaki alanlar maskelenerek analize dahil edilmemiştir.*"
         )
