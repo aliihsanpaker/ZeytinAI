@@ -410,6 +410,7 @@ def parsel_arazi_dogrula(poligon):
         if rakim <= 0:
             return False, "Geçersiz Parsel (Deniz / Su Alanı): Seçilen alan su kütlesi üzerindedir.", 0
 
+        # Sadece parselin tam merkezinde ve iç çeyreklerinde gerçek bina (building) var mı kontrol et
         minx, miny, maxx, maxy = poligon.bounds
         kontrol_noktalari = [
             (m_lat, m_lon),
@@ -419,9 +420,9 @@ def parsel_arazi_dogrula(poligon):
             (m_lat, (m_lon + minx) / 2),
         ]
 
-        headers = {"User-Agent": "ZeytinAI-Multispektral/6.0"}
-        yasakli_kat = ["building", "shop", "amenity", "office", "industrial"]
-        yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "parking", "residential"]
+        headers = {"User-Agent": "ZeytinAI-Multispektral/6.1"}
+        yasakli_kat = ["building", "shop", "office"]
+        yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "warehouse"]
 
         for k_lat, k_lon in kontrol_noktalari:
             geo_url = (
