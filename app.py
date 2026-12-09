@@ -360,7 +360,7 @@ def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16),
 @st.cache_data(ttl=86400, show_spinner=False)
 def _nominatim_sorgula(sorgu_metni):
     url = f"https://nominatim.openstreetmap.org/search?format=json&q={sorgu_metni}&limit=1"
-    headers = {"User-Agent": "ZeytinAI-Akademik-Harita/7.0"}
+    headers = {"User-Agent": "ZeytinAI-Akademik-Harita/7.2"}
     res = requests.get(url, headers=headers, timeout=6).json()
     if res and len(res) > 0:
         return float(res[0]["lat"]), float(res[0]["lon"])
@@ -427,7 +427,7 @@ def parsel_arazi_dogrula(poligon):
             (m_lat, (m_lon + minx) / 2),
         ]
 
-        headers = {"User-Agent": "ZeytinAI-Multispektral/7.0"}
+        headers = {"User-Agent": "ZeytinAI-Multispektral/7.2"}
         yasakli_kat = ["building", "shop", "office"]
         yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "warehouse"]
 
@@ -469,13 +469,32 @@ def parsel_uydu_analizi(poligon, urun_adi):
             en_yakin_gecis = gecis
             break
 
-    # Sentinel-2 NDBI (Yapılaşma İndeksi) + Çatı/Beton Piksel Oranı Kontrolü
+    # Sentinel-2 NDBI (Yapılaşma İndeksi) + Yerleşim Dokusu Birleşik Kontrolü
+    # Kışın sürülmüş çıplak tarlalar da NDBI > 0 verebileceği için yerleşim dokusu ile doğrulanır
     if gercek_uydu_verisi is not None:
         ndbi_mat = gercek_uydu_verisi["matrisler"]["ndbi"]
-        yapi_piksel_orani = float(np.mean(ndbi_mat > 0.0)) * 100.0
-        if gercek_uydu_verisi["ndbi_ort"] > -0.04 or yapi_piksel_orani > 22.0:
+        yapi_piksel_orani = float(np.mean(ndbi_mat > 0.02)) * 100.0
+        yerlesim_mi = False
+        try:
+            geo_url = (
+                f"https://nominatim.openstreetmap.org/reverse?format=json"
+                f"&lat={m_lat}&lon={m_lon}&zoom=17&addressdetails=1"
+            )
+            geo_res = requests.get(geo_url, headers={"User-Agent": "ZeytinAI-NDBI-Check/7.2"}, timeout=4).json()
+            kat = geo_res.get("category", "")
+            tip = geo_res.get("type", "")
+            adres = geo_res.get("address", {})
+            if (
+                kat in ["highway", "building", "landuse"]
+                and tip in ["residential", "living_street", "service", "unclassified", "apartments", "house"]
+            ) or ("road" in adres and "suburb" in adres):
+                yerlesim_mi = True
+        except Exception:
+            pass
+
+        if yerlesim_mi and yapi_piksel_orani > 20.0:
             return {
-                "hata": f"Geçersiz Parsel (Sentinel-2 NDBI Yapı Tespiti): Seçilen parselde %{round(yapi_piksel_orani, 1)} oranında çatı/beton yansıması tespit edildi. Lütfen tarım arazisi seçin."
+                "hata": f"Geçersiz Parsel (Yerleşim & Sentinel-2 NDBI Yapı Tespiti): Seçilen parselde %{round(yapi_piksel_orani, 1)} oranında yapı/çatı yansıması tespit edildi. Lütfen tarım arazisi seçin."
             }
 
     # 2. Yüksek Çözünürlüklü Sınır Referans Altlığı + Parsel Maskesi
