@@ -328,7 +328,6 @@ def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16),
 
     true_color_arr = None
     if true_color_al and b02 is not None and b03 is not None:
-        # Sentinel-2 True Color (B04, B03, B02) parlaklık kalibrasyonu
         rgb = np.stack([b04, b03, b02], axis=-1)
         rgb = np.clip(rgb * 3.2, 0.0, 1.0) * 255.0
         true_color_arr = rgb.astype(np.uint8)
@@ -364,7 +363,7 @@ def il_ilce_koordinat_bul(il, ilce):
     try:
         sorgu = f"{il}, Türkiye" if ilce == "Merkez" else f"{ilce}, {il}, Türkiye"
         url = f"https://nominatim.openstreetmap.org/search?format=json&q={sorgu}&limit=1"
-        headers = {"User-Agent": "ZeytinAI-Multispektral/6.0"}
+        headers = {"User-Agent": "ZeytinAI-Multispektral/6.2"}
         res = requests.get(url, headers=headers, timeout=5).json()
         if res:
             return float(res[0]["lat"]), float(res[0]["lon"])
@@ -410,7 +409,6 @@ def parsel_arazi_dogrula(poligon):
         if rakim <= 0:
             return False, "Geçersiz Parsel (Deniz / Su Alanı): Seçilen alan su kütlesi üzerindedir.", 0
 
-        # Sadece parselin tam merkezinde ve iç çeyreklerinde gerçek bina (building) var mı kontrol et
         minx, miny, maxx, maxy = poligon.bounds
         kontrol_noktalari = [
             (m_lat, m_lon),
@@ -420,7 +418,7 @@ def parsel_arazi_dogrula(poligon):
             (m_lat, (m_lon + minx) / 2),
         ]
 
-        headers = {"User-Agent": "ZeytinAI-Multispektral/6.1"}
+        headers = {"User-Agent": "ZeytinAI-Multispektral/6.2"}
         yasakli_kat = ["building", "shop", "office"]
         yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "warehouse"]
 
@@ -462,11 +460,13 @@ def parsel_uydu_analizi(poligon, urun_adi):
             en_yakin_gecis = gecis
             break
 
-    # Sentinel-2 NDBI (Yapılaşma İndeksi) ile OSM'de görünmeyen yeni binaları/çatıları yakala
+    # Sentinel-2 NDBI (Yapılaşma İndeksi) + Çatı/Beton Piksel Oranı Kontrolü
     if gercek_uydu_verisi is not None:
-        if gercek_uydu_verisi["ndbi_ort"] > 0.08 and gercek_uydu_verisi["ndvi_ort"] < 0.22:
+        ndbi_mat = gercek_uydu_verisi["matrisler"]["ndbi"]
+        yapi_piksel_orani = float(np.mean(ndbi_mat > 0.0)) * 100.0
+        if gercek_uydu_verisi["ndbi_ort"] > -0.04 or yapi_piksel_orani > 22.0:
             return {
-                "hata": "Geçersiz Parsel (Sentinel-2 NDBI Yapı Tespiti): Seçilen parselde yoğun çatı/beton yansıması tespit edildi. Lütfen tarım arazisi seçin."
+                "hata": f"Geçersiz Parsel (Sentinel-2 NDBI Yapı Tespiti): Seçilen parselde %{round(yapi_piksel_orani, 1)} oranında çatı/beton yansıması tespit edildi. Lütfen tarım arazisi seçin."
             }
 
     # 2. Yüksek Çözünürlüklü Sınır Referans Altlığı + Parsel Maskesi
@@ -939,7 +939,6 @@ else:
                 if not gecisler:
                     st.error("Seçilen tarih aralığında bulut filtresine uygun Sentinel-2 geçişi bulunamadı. Bulut oranını artırıp tekrar deneyin.")
                 else:
-                    # Kronolojik sırala ve tüm zaman aralığını kapsayacak şekilde eşit aralıklı (linspace) örnekle
                     kronolojik_gecisler = sorted(gecisler, key=lambda x: x["tarih_iso"])
                     if len(kronolojik_gecisler) > maks_sahne:
                         indeksler = np.linspace(0, len(kronolojik_gecisler) - 1, maks_sahne, dtype=int)
