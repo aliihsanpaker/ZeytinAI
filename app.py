@@ -323,7 +323,6 @@ def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16),
     ndre = np.clip((b08 - b05) / (b08 + b05 + eps), -1.0, 1.0)
     cired = np.clip((b08 / (b05 + eps)) - 1.0, -1.0, 6.0)
     savi = np.clip(((b08 - b04) / (b08 + b04 + 0.5)) * 1.5, -1.0, 1.5)
-    # NDBI (Normalized Difference Built-up Index): Yapılaşma ve beton/çatı tespiti
     ndbi = np.clip((b11 - b08) / (b11 + b08 + eps), -1.0, 1.0)
 
     true_color_arr = None
@@ -358,15 +357,25 @@ def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16),
 # ==========================================
 # YARDIMCI HARİTA VE DOĞRULAMA FONKSİYONLARI
 # ==========================================
-@st.cache_data(ttl=86400)
+@st.cache_data(ttl=86400, show_spinner=False)
+def _nominatim_sorgula(sorgu_metni):
+    url = f"https://nominatim.openstreetmap.org/search?format=json&q={sorgu_metni}&limit=1"
+    headers = {"User-Agent": "ZeytinAI-Akademik-Harita/7.0"}
+    res = requests.get(url, headers=headers, timeout=6).json()
+    if res and len(res) > 0:
+        return float(res[0]["lat"]), float(res[0]["lon"])
+    return None
+
 def il_ilce_koordinat_bul(il, ilce):
     try:
-        sorgu = f"{il}, Türkiye" if ilce == "Merkez" else f"{ilce}, {il}, Türkiye"
-        url = f"https://nominatim.openstreetmap.org/search?format=json&q={sorgu}&limit=1"
-        headers = {"User-Agent": "ZeytinAI-Multispektral/6.2"}
-        res = requests.get(url, headers=headers, timeout=5).json()
-        if res:
-            return float(res[0]["lat"]), float(res[0]["lon"])
+        if ilce == "Merkez":
+            sonuc = _nominatim_sorgula(f"{il}, Türkiye")
+        else:
+            sonuc = _nominatim_sorgula(f"{ilce}, {il}, Türkiye")
+            if sonuc is None:
+                sonuc = _nominatim_sorgula(f"{il}, Türkiye")
+        if sonuc is not None:
+            return sonuc
     except Exception:
         pass
     return 39.5750, 26.8200
@@ -418,7 +427,7 @@ def parsel_arazi_dogrula(poligon):
             (m_lat, (m_lon + minx) / 2),
         ]
 
-        headers = {"User-Agent": "ZeytinAI-Multispektral/6.2"}
+        headers = {"User-Agent": "ZeytinAI-Multispektral/7.0"}
         yasakli_kat = ["building", "shop", "office"]
         yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "warehouse"]
 
@@ -653,7 +662,7 @@ with st.sidebar:
         if secilen_il != "Konumum (Otomatik)":
             lat_bul, lon_bul = il_ilce_koordinat_bul(secilen_il, secilen_ilce)
             st.session_state["harita_merkez"] = [lat_bul, lon_bul]
-            st.session_state["harita_zoom"] = 15
+            st.session_state["harita_zoom"] = 14
             st.session_state["konum_kaynagi"] = f"{secilen_ilce} / {secilen_il}"
             st.session_state["parsel_poligon"] = None
             st.session_state["uydu_analiz"] = None
@@ -743,7 +752,8 @@ if "Menü 1" in menu_secimi:
             tooltip=f"Seçili Parsel ({secilen_urun})"
         ).add_to(harita)
 
-    harita_cikti = st_folium(harita, width=1000, height=400)
+    harita_anahtari = f"harita_{round(merkez[0], 4)}_{round(merkez[1], 4)}_{st.session_state['harita_zoom']}_{secim_modu}"
+    harita_cikti = st_folium(harita, width=1000, height=400, key=harita_anahtari)
 
     if "Tek Nokta" in secim_modu:
         if harita_cikti and harita_cikti.get("last_clicked"):
