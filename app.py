@@ -484,9 +484,13 @@ def parsel_uydu_analizi(poligon, urun_adi):
             tip = geo_res.get("type", "")
             adres = geo_res.get("address", {})
             if (
-                kat in ["highway", "building", "landuse"]
-                and tip in ["residential", "living_street", "service", "unclassified", "apartments", "house"]
-            ) or ("road" in adres and "suburb" in adres):
+                kat in ["highway", "building", "landuse", "amenity"]
+                and tip in [
+                    "residential", "living_street", "service", "unclassified",
+                    "tertiary", "secondary", "primary", "pedestrian",
+                    "apartments", "house", "commercial", "retail"
+                ]
+            ) or ("road" in adres and ("suburb" in adres or "neighbourhood" in adres or "quarter" in adres)):
                 yerlesim_mi = True
         except Exception:
             pass
