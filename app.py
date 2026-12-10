@@ -122,47 +122,47 @@ TURKIYE_ILLER = {
 }
 
 # ==========================================
-# TARIM ÜRÜNLERİ VE GERÇEK SENTINEL-2 SPEKTRAL EŞİKLERİ
+# TARIM ÜRÜNLERİ VE BELİRGİN SENTINEL-2 SPEKTRAL EŞİKLERİ
 # ==========================================
 URUN_KALIBRASYON = {
     "🫒 Zeytin": {
-        "ndvi": (0.45, 0.25), "ndwi": (0.10, -0.08), "msi": (1.10, 1.55),
-        "cired": (1.10, 0.55), "ndre": (0.35, 0.18), "savi": (0.40, 0.22),
-        "aciklama": "Zeytin ağacı tacı ve sıra arası toprak ayrımı için Sentinel-2 NIR/RedEdge eşikleri aktif."
+        "ndvi": (0.44, 0.24), "ndwi": (0.08, -0.10), "msi": (1.15, 1.60),
+        "cired": (1.05, 0.50), "ndre": (0.32, 0.16), "savi": (0.38, 0.20),
+        "aciklama": "Zeytin ağacı tacı ve sıra arası toprak ayrımı için düşük örtü yoğunluğu eşikleri aktif."
     },
     "🌽 Mısır": {
-        "ndvi": (0.65, 0.38), "ndwi": (0.22, 0.02), "msi": (0.90, 1.35),
-        "cired": (1.80, 0.90), "ndre": (0.48, 0.25), "savi": (0.58, 0.34),
-        "aciklama": "Mısır yüksek biyokütle ve yoğun sulama ihtiyacı Sentinel-2 B08/B11 eşikleri aktif."
+        "ndvi": (0.72, 0.48), "ndwi": (0.28, 0.08), "msi": (0.82, 1.22),
+        "cired": (2.10, 1.15), "ndre": (0.54, 0.32), "savi": (0.64, 0.40),
+        "aciklama": "Mısır yüksek biyokütle ve yoğun sulama ihtiyacı yüksek spektral eşikleri aktif."
     },
     "🌾 Buğday / Arpa": {
-        "ndvi": (0.55, 0.30), "ndwi": (0.15, -0.05), "msi": (1.05, 1.48),
-        "cired": (1.45, 0.70), "ndre": (0.40, 0.20), "savi": (0.50, 0.27),
-        "aciklama": "Tahıl kardeşlenme ve başaklanma dönemi Sentinel-2 spektral kalibrasyonu aktif."
+        "ndvi": (0.58, 0.34), "ndwi": (0.16, -0.04), "msi": (1.02, 1.44),
+        "cired": (1.50, 0.78), "ndre": (0.42, 0.22), "savi": (0.52, 0.30),
+        "aciklama": "Tahıl kardeşlenme ve başaklanma dönemi orta-yüksek örtü eşikleri aktif."
     },
     "🌻 Ayçiçeği": {
-        "ndvi": (0.60, 0.34), "ndwi": (0.18, -0.02), "msi": (0.98, 1.40),
-        "cired": (1.65, 0.80), "ndre": (0.44, 0.22), "savi": (0.54, 0.30),
+        "ndvi": (0.64, 0.40), "ndwi": (0.20, 0.02), "msi": (0.94, 1.34),
+        "cired": (1.75, 0.90), "ndre": (0.46, 0.25), "savi": (0.57, 0.34),
         "aciklama": "Ayçiçeği geniş yaprak yüzeyi ve klorofil (B05/B08) eşikleri aktif."
     },
     "☁️ Pamuk": {
-        "ndvi": (0.62, 0.35), "ndwi": (0.20, 0.00), "msi": (0.95, 1.38),
-        "cired": (1.70, 0.85), "ndre": (0.46, 0.23), "savi": (0.55, 0.31),
+        "ndvi": (0.68, 0.44), "ndwi": (0.24, 0.05), "msi": (0.88, 1.28),
+        "cired": (1.90, 1.00), "ndre": (0.50, 0.28), "savi": (0.60, 0.36),
         "aciklama": "Pamuk sulama stresi (SWIR B11) ve vejetatif gelişim kalibrasyonu aktif."
     },
     "🍇 Üzüm Bağı": {
-        "ndvi": (0.48, 0.27), "ndwi": (0.12, -0.06), "msi": (1.08, 1.50),
-        "cired": (1.20, 0.60), "ndre": (0.36, 0.18), "savi": (0.43, 0.24),
+        "ndvi": (0.50, 0.28), "ndwi": (0.12, -0.06), "msi": (1.08, 1.50),
+        "cired": (1.25, 0.62), "ndre": (0.37, 0.19), "savi": (0.44, 0.24),
         "aciklama": "Sıra dikim bağ omcası yaprak yoğunluğu ve toprak arındırma (SAVI) aktif."
     },
     "🍎 Meyve Bahçesi (Elma / Şeftali / Narenciye)": {
-        "ndvi": (0.56, 0.32), "ndwi": (0.16, -0.03), "msi": (1.00, 1.42),
-        "cired": (1.50, 0.75), "ndre": (0.42, 0.21), "savi": (0.50, 0.28),
+        "ndvi": (0.60, 0.36), "ndwi": (0.18, -0.01), "msi": (0.96, 1.38),
+        "cired": (1.60, 0.82), "ndre": (0.44, 0.23), "savi": (0.53, 0.31),
         "aciklama": "Kapalı taç yapılı meyve ağaçları için klorofil ve su stresi eşikleri aktif."
     },
     "🍚 Çeltik (Pirinç)": {
-        "ndvi": (0.58, 0.33), "ndwi": (0.30, 0.08), "msi": (0.80, 1.20),
-        "cired": (1.55, 0.78), "ndre": (0.43, 0.22), "savi": (0.52, 0.29),
+        "ndvi": (0.62, 0.38), "ndwi": (0.34, 0.12), "msi": (0.75, 1.12),
+        "cired": (1.68, 0.85), "ndre": (0.45, 0.24), "savi": (0.55, 0.32),
         "aciklama": "Tava içi su seviyesi (NDWI) ve yüksek nem indeksi kalibrasyonu aktif."
     }
 }
@@ -178,6 +178,8 @@ if "konum_kaynagi" not in st.session_state:
     st.session_state["konum_kaynagi"] = "Varsayılan Konum (Edremit / Balıkesir)"
 if "son_il_ilce" not in st.session_state:
     st.session_state["son_il_ilce"] = ("Konumum (Otomatik)", "Mevcut Konum")
+if "son_urun" not in st.session_state:
+    st.session_state["son_urun"] = "🫒 Zeytin"
 if "parsel_poligon" not in st.session_state:
     st.session_state["parsel_poligon"] = None
 if "secim_tipi" not in st.session_state:
@@ -360,7 +362,7 @@ def sahne_gercek_indisler_hesapla(gecis, minx, miny, maxx, maxy, boyut=(16, 16),
 @st.cache_data(ttl=86400, show_spinner=False)
 def _nominatim_sorgula(sorgu_metni):
     url = f"https://nominatim.openstreetmap.org/search?format=json&q={sorgu_metni}&limit=1"
-    headers = {"User-Agent": "ZeytinAI-Akademik-Harita/7.2"}
+    headers = {"User-Agent": "ZeytinAI-Akademik-Harita/7.3"}
     res = requests.get(url, headers=headers, timeout=6).json()
     if res and len(res) > 0:
         return float(res[0]["lat"]), float(res[0]["lon"])
@@ -427,7 +429,7 @@ def parsel_arazi_dogrula(poligon):
             (m_lat, (m_lon + minx) / 2),
         ]
 
-        headers = {"User-Agent": "ZeytinAI-Multispektral/7.2"}
+        headers = {"User-Agent": "ZeytinAI-Multispektral/7.3"}
         yasakli_kat = ["building", "shop", "office"]
         yasakli_tip = ["house", "apartments", "commercial", "retail", "school", "hospital", "warehouse"]
 
@@ -454,7 +456,6 @@ def parsel_uydu_analizi(poligon, urun_adi):
     m_lon = poligon.centroid.x
     minx, miny, maxx, maxy = poligon.bounds
 
-    # 1. En Yakın Tarihli Sentinel-2 L2A Uydu Geçişini Bul (Son 45 gün)
     bugun = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     baslangic = (datetime.now(timezone.utc) - timedelta(days=45)).strftime("%Y-%m-%d")
     son_gecisler = sentinel2_gecisleri_getir(m_lat, m_lon, baslangic, bugun, maks_bulut=35)
@@ -469,8 +470,6 @@ def parsel_uydu_analizi(poligon, urun_adi):
             en_yakin_gecis = gecis
             break
 
-    # Sentinel-2 NDBI (Yapılaşma İndeksi) + Yerleşim Dokusu Birleşik Kontrolü
-    # Kışın sürülmüş çıplak tarlalar da NDBI > 0 verebileceği için yerleşim dokusu ile doğrulanır
     if gercek_uydu_verisi is not None:
         ndbi_mat = gercek_uydu_verisi["matrisler"]["ndbi"]
         yapi_piksel_orani = float(np.mean(ndbi_mat > 0.02)) * 100.0
@@ -480,7 +479,7 @@ def parsel_uydu_analizi(poligon, urun_adi):
                 f"https://nominatim.openstreetmap.org/reverse?format=json"
                 f"&lat={m_lat}&lon={m_lon}&zoom=17&addressdetails=1"
             )
-            geo_res = requests.get(geo_url, headers={"User-Agent": "ZeytinAI-NDBI-Check/7.2"}, timeout=4).json()
+            geo_res = requests.get(geo_url, headers={"User-Agent": "ZeytinAI-NDBI-Check/7.3"}, timeout=4).json()
             kat = geo_res.get("category", "")
             tip = geo_res.get("type", "")
             adres = geo_res.get("address", {})
@@ -497,7 +496,6 @@ def parsel_uydu_analizi(poligon, urun_adi):
                 "hata": f"Geçersiz Parsel (Yerleşim & Sentinel-2 NDBI Yapı Tespiti): Seçilen parselde %{round(yapi_piksel_orani, 1)} oranında yapı/çatı yansıması tespit edildi. Lütfen tarım arazisi seçin."
             }
 
-    # 2. Yüksek Çözünürlüklü Sınır Referans Altlığı + Parsel Maskesi
     zoom = 17
     gx1, gy1 = latlon_to_global_pixel(maxy, minx, zoom)
     gx2, gy2 = latlon_to_global_pixel(miny, maxx, zoom)
@@ -545,7 +543,6 @@ def parsel_uydu_analizi(poligon, urun_adi):
     maskeli_ham_arr[~kirpilmis_maske] = maskeli_ham_arr[~kirpilmis_maske] * 0.25
     maskeli_ham_img = Image.fromarray(maskeli_ham_arr.astype(np.uint8))
 
-    # 3. Gerçek Sentinel-2 Bantları Varsa Onları 360x360 Parsel Matrisine Eşle
     sentinel_tc_img = None
     if gercek_uydu_verisi is not None:
         m = gercek_uydu_verisi["matrisler"]
@@ -694,6 +691,22 @@ with st.sidebar:
     st.markdown("### 2. Tarım Ürünü Seçimi")
     secilen_urun = st.selectbox("Ekili Ürün Türü:", list(URUN_KALIBRASYON.keys()))
     st.caption(f"🌱 {URUN_KALIBRASYON[secilen_urun]['aciklama']}")
+
+    # Ürün değiştiğinde ve ekranda açık bir analiz varsa otomatik olarak yeni ürün eşikleriyle yeniden hesapla
+    if secilen_urun != st.session_state["son_urun"]:
+        st.session_state["son_urun"] = secilen_urun
+        if st.session_state["parsel_poligon"] is not None and st.session_state["uydu_analiz"] is not None:
+            pol = st.session_state["parsel_poligon"]
+            a_m2 = alan_hesapla_m2(pol)
+            a_donum = round(a_m2 / 1000.0, 2)
+            eski_mesaj = st.session_state["uydu_analiz"].get("mesaj", "Tarım Parseli Doğrulandı")
+            yeni_sonuc = parsel_uydu_analizi(pol, secilen_urun)
+            if not yeni_sonuc.get("hata"):
+                yeni_sonuc["mesaj"] = eski_mesaj
+                yeni_sonuc["alan_donum"] = a_donum
+                yeni_sonuc["alan_m2"] = a_m2
+                st.session_state["uydu_analiz"] = yeni_sonuc
+                st.rerun()
 
     st.markdown("---")
     st.info("🛰️ **Sensör:** Sentinel-2 L2A (B02, B03, B04 Red, B05 RedEdge1, B08 NIR, B11 SWIR16)")
